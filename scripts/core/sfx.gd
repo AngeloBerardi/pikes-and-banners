@@ -52,10 +52,31 @@ func music(name: String) -> void:
 		return
 	var key := "music_" + name
 	if not cache.has(key):
-		cache[key] = _tune(name)
+		# written note by note by Score: in a worker thread, so the screen does not wait for it
+		if not _making.has(name):
+			var rate := RATE
+			_making[name] = WorkerThreadPool.add_task(func(): _made[name] = Score.render(name, rate))
+		music_player.stop()
+		return
+	_play_music(key)
+
+var _making := {}                  # tune name -> worker task id
+var _made := {}                    # tune name -> samples, handed over by the worker
+
+func _play_music(key: String) -> void:
 	music_player.stream = cache[key]
 	music_player.volume_db = linear_to_db(Settings.music_volume * 0.5)
 	music_player.play()
+
+func _process(_d: float) -> void:
+	for name in _making.keys():
+		if WorkerThreadPool.is_task_completed(_making[name]) and _made.has(name):
+			WorkerThreadPool.wait_for_task_completion(_making[name])
+			cache["music_" + name] = _wav(_made[name])
+			_making.erase(name)
+			_made.erase(name)
+			if current == name and Settings.music_volume > 0.01:
+				_play_music("music_" + name)
 
 func _wav(data: PackedFloat32Array) -> AudioStreamWAV:
 	var bytes := PackedByteArray()
@@ -130,39 +151,4 @@ func _make(name: String) -> AudioStreamWAV:
 			for i in d.size():
 				var t := float(i) / RATE
 				d[i] = sin(t * TAU * 900.0) * exp(-t * 60.0) * 0.35
-	return _wav(d)
-
-## A short dorian tune over a drone; battle = faster with drums.
-func _tune(name: String) -> AudioStreamWAV:
-	var battle := name == "battle"
-	var bpm := 108.0 if battle else 76.0
-	var beat := 60.0 / bpm
-	var scale := [0, 2, 3, 5, 7, 9, 10, 12]
-	var mel := [0, 2, 4, 3, 2, 1, 0, -1, 0, 4, 5, 4, 2, 3, 1, 0] if battle else [0, 2, 3, 2, 4, 3, 2, 0, 1, 2, 0, -1, 0, 2, 1, 0]
-	var root := 146.83 if battle else 130.81
-	var bars := mel.size()
-	var total := int(RATE * beat * bars)
-	var d := PackedFloat32Array()
-	d.resize(total)
-	for i in total:
-		var t := float(i) / RATE
-		var n := int(t / beat)
-		var tn := t - n * beat
-		var deg: int = mel[n % mel.size()]
-		var semi: int = scale[posmod(deg, 7)]
-		if deg < 0:
-			semi -= 12
-		elif deg >= 7:
-			semi += 12
-		var f := root * pow(2.0, semi / 12.0) * 2.0
-		var env := smoothstep(0.0, 0.03, tn) * exp(-tn * (2.5 if battle else 1.6))
-		var lead := (sin(t * TAU * f) * 0.6 + sin(t * TAU * f * 2.0) * 0.18 + sin(t * TAU * f * 3.0) * 0.08) * env
-		var drone := (sin(t * TAU * root * 0.5) * 0.25 + sin(t * TAU * root * 0.75) * 0.12)
-		var s := lead * 0.45 + drone * 0.35
-		if battle:
-			var tb := fmod(t, beat)
-			var kick := sin(tb * TAU * (80.0 - tb * 50.0)) * exp(-tb * 10.0)
-			var off := fmod(t + beat * 0.5, beat)
-			s += kick * 0.45 + sin(off * TAU * 140.0) * exp(-off * 18.0) * 0.12
-		d[i] = s * 0.6
 	return _wav(d)

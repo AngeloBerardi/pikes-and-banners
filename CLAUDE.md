@@ -77,7 +77,8 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Testi | `scripts/core/lang.gd`: chiave = testo italiano; le altre lingue in `scripts/i18n/{en,es,fr,de,pt}.gd` (qualche voce inglese è ancora in `EN`). Ogni testo visibile passa da `L.t()`, che riconosce anche le frasi già composte dai motori (schema con `%s`/`%d`, pezzi uniti da `  ·  ` o virgole). **Un testo nuovo va aggiunto a tutte le tabelle**: il test `_tongues` lo pretende; stessi segnaposto, nello stesso ordine |
 | Guida in gioco: lezioni di battaglia e di duello, giro della mappa | `scripts/ui/guide.gd` (`Guide`), `scripts/battle/lessons.gd` (`Lessons`) |
 | Schermata di attesa (bussola e tappe) e immagine d'avvio; il passaggio di schermata la mostra da sé (`Game.goto`), non negli strumenti | `scripts/ui/loading.gd` (`Loading`), `tools/make_boot.gd` → `assets/art/boot.png` |
-| Suoni e musica | `scripts/core/sfx.gd` (generati in codice) |
+| Suoni e musica | `scripts/core/sfx.gd` (effetti); musica in `scripts/core/score.gd` (`Score`, sintesi nota per nota, resa in un thread) |
+| Comandi comodi di battaglia (barra rapida, scheda reparto, schieramenti pronti) | `scripts/battle/quick_bar.gd`, `reg_info.gd`, `deploy_panel.gd`; schieramenti in `BattleSim.preset_deploy`; schema mouse/tocco in `battle_screen.gd` (`_on_field_input`, `_key`) |
 
 ## Regole (vincolanti)
 - I motori (`scripts/sim/`) sono puri: niente nodi, niente autoload tranne `DB`, niente `randf()` globale (solo il loro `rng` con seme). Stessa partenza = stessa battaglia.

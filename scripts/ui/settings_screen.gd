@@ -20,6 +20,36 @@ func _ready() -> void:
 	top.add_child(UI.button(L.t("Registro dell'ultima battaglia"), _show_log, 0, 52))
 	top.add_child(UI.primary(L.t("Salva e torna"), back))
 	v.add_child(top)
+	# the battle controls
+	v.add_child(UI.label(L.t("Comandi di battaglia"), 22, UI.BRASS))
+	var ch := UI.hbox(8)
+	ch.add_child(UI.label(L.t("Schema"), 22))
+	var cs := Control.new()
+	cs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ch.add_child(cs)
+	for row in [["auto", "Automatico"], ["touch", "Tocco"], ["mouse", "Mouse e tastiera"]]:
+		var ck: String = row[0]
+		ch.add_child(UI.pill(L.t(row[1]), func():
+			Settings.controls = ck
+			Game.goto("settings"), Settings.controls == ck, 150, 48))
+	v.add_child(ch)
+	var lh := UI.hbox(8)
+	lh.add_child(UI.label(L.t("Linea di battaglia (tocco)"), 22))
+	var ls := Control.new()
+	ls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lh.add_child(ls)
+	for row in [["press", "Con pressione lunga"], ["drag", "Trascinando subito"]]:
+		var lk: String = row[0]
+		lh.add_child(UI.pill(L.t(row[1]), func():
+			Settings.line_mode = lk
+			Game.goto("settings"), Settings.line_mode == lk, 200, 48))
+	v.add_child(lh)
+	v.add_child(UI.wrap(L.t("Con la pressione lunga un dito sul vuoto sposta la visuale anche con reparti scelti: per disegnare la linea tieni premuto un attimo, poi trascina."), 16, UI.MUTED))
+	_toggle(L.t("Rallenta il tempo mentre dai ordini"), Settings.slow_orders, func(x): Settings.slow_orders = x)
+	if OS.has_feature("web") or not OS.has_feature("mobile"):
+		v.add_child(UI.button(L.t("Schermo intero"), func():
+			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN), 0, 52))
 	_toggle(L.t("Battaglia essenziale: senza suoni, stendardi sopra i plotoni e mappa piccola"), Settings.lean_battle, func(x): Settings.lean_battle = x)
 	var qh := UI.hbox(8)
 	qh.add_child(UI.label(L.t("Qualità grafica"), 22))

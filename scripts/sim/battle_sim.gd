@@ -479,6 +479,98 @@ func deploy_zone(side: int) -> Rect2:
 		return Rect2(12, H - 75, W - 24, 62)
 	return Rect2(12, 13, W - 24, 62)
 
+## ready-made lines of battle for the open field; "classico" is the automatic one
+const PRESETS := ["classico", "tenaglia", "destra", "sinistra", "profondita"]
+var _plan = null                      # Dictionary while a preset is only being drawn
+
+## where every platoon of a side would stand with a preset: {reg id: [position, facing]}
+func preset_plan(side: int, name: String) -> Dictionary:
+	_plan = {}
+	preset_deploy(side, name)
+	var out: Dictionary = _plan
+	_plan = null
+	return out
+
+## classico: infantry in the middle, shooters behind, horse on the wings. tenaglia: horse and light
+## foot ahead on both wings, heavy foot in the middle. destra / sinistra: the horse and half of the
+## heavy foot stacked on one wing, a thin line on the other. profondita: heavy foot in front, the
+## rest behind them as a reserve.
+func preset_deploy(side: int, name: String) -> void:
+	auto_deploy(side)          # machines, guard and captain keep their places
+	if not name in PRESETS or name == "classico" or (siege and side == def_side):
+		return
+	var z := deploy_zone(side)
+	var fwd := Vector2(0, -1) if side == 0 else Vector2(0, 1)
+	var front_y := z.position.y + z.size.y - 22.0 if side == 0 else z.position.y + 22.0
+	var heavy: Array = []
+	var light: Array = []
+	var arc: Array = []
+	var cav: Array = []
+	for r in regs:
+		if r.side != side or r.captain or r.type == "guard" or r.machine != "":
+			continue
+		match r.kind():
+			"archer": arc.append(r)
+			"cav": cav.append(r)
+			_:
+				if float(r.u.get("armor", 0)) >= 3.0:
+					heavy.append(r)
+				else:
+					light.append(r)
+	var cx := W * 0.5
+	var rx := 1.0 if side == 0 else -1.0          # which way is the right hand of this line
+	match name:
+		"tenaglia":
+			var half := _row(heavy, cx, front_y, fwd, z.size.x - 120.0)
+			_row(arc, cx, front_y - fwd.y * 9.0, fwd, z.size.x - 60.0)
+			var l := cx - half - 8.0
+			var rr := cx + half + 8.0
+			var k := 0
+			for r in cav + light:
+				var fw: float = r.front_width() + 4.0
+				if k % 2 == 0:
+					_place(r, Vector2(l - fw * 0.5, front_y + fwd.y * 5.0), fwd)
+					l -= fw
+				else:
+					_place(r, Vector2(rr + fw * 0.5, front_y + fwd.y * 5.0), fwd)
+					rr += fw
+				k += 1
+		"destra", "sinistra":
+			var sg := rx if name == "destra" else -rx      # the strong wing, in x
+			var strong: Array = []
+			var thin: Array = []
+			for i in heavy.size():
+				(strong if i < (heavy.size() + 1) / 2 else thin).append(heavy[i])
+			strong += cav
+			thin += light
+			_pack(strong, cx + sg * 6.0, sg, front_y, fwd)
+			_pack(thin, cx - sg * 6.0, -sg, front_y, fwd)
+			_row(arc, cx, front_y - fwd.y * 10.0, fwd, z.size.x - 60.0)
+		"profondita":
+			_row(heavy, cx, front_y, fwd, z.size.x - 70.0)
+			var half := _row(light, cx, front_y - fwd.y * 11.0, fwd, z.size.x - 90.0)
+			var l := cx - half - 8.0
+			var rr := cx + half + 8.0
+			var k := 0
+			for r in cav:
+				var fw: float = r.front_width() + 4.0
+				if k % 2 == 0:
+					_place(r, Vector2(l - fw * 0.5, front_y - fwd.y * 11.0), fwd)
+					l -= fw
+				else:
+					_place(r, Vector2(rr + fw * 0.5, front_y - fwd.y * 11.0), fwd)
+					rr += fw
+				k += 1
+			_row(arc, cx, front_y - fwd.y * 22.0, fwd, z.size.x - 60.0)
+
+## platoons side by side from x0 outward (dir = +1 or -1)
+func _pack(list: Array, x0: float, dir: float, y: float, fwd: Vector2) -> void:
+	var x := x0
+	for r in list:
+		var fw: float = r.front_width() + 4.0
+		_place(r, Vector2(x + dir * fw * 0.5, y), fwd)
+		x += dir * fw
+
 func auto_deploy(side: int) -> void:
 	var z := deploy_zone(side)
 	var fwd := Vector2(0, -1) if side == 0 else Vector2(0, 1)
@@ -584,6 +676,9 @@ func _place(r: Regiment, p: Vector2, f: Vector2) -> void:
 	var hw := minf(r.front_width() * 0.5, z.size.x * 0.5)
 	p.x = clampf(p.x, z.position.x + hw, z.end.x - hw)
 	p.y = clampf(p.y, z.position.y, z.end.y)
+	if _plan != null:
+		_plan[r.id] = [p, f.normalized()]      # only drawing the plan: nobody moves
+		return
 	r.pos = p
 	r.tpos = p
 	r.face = f.normalized()
