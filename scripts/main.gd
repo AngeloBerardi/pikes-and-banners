@@ -155,6 +155,36 @@ func smoke() -> void:
 	await tree.create_timer(0.3).timeout
 	print("smoke: battle deploy")
 	var b = Game.screen
+	# new comfort commands: presets, swap, undo, selection, keys
+	var bc: Array = []
+	for pn in BattleSim.PRESETS:
+		b._apply_preset(pn)
+	bc.append(not b.undo_stack.is_empty())
+	var myregs: Array = b._mine()
+	bc.append(myregs.size() > 1)
+	b._select_own(myregs[0], false)
+	b._swap(myregs[0], myregs[1])
+	b._undo()
+	b._input(_key(KEY_A, true))
+	b._input(_key(KEY_A, false))
+	b._input(_key(KEY_TAB, true))
+	bc.append(b.ov_on != null)
+	b._input(_key(KEY_TAB, true))
+	b._input(_key(KEY_1, true))
+	b._input(_key(KEY_F1, true))
+	b._input(_key(KEY_F1, true))
+	b.sel = [myregs[0]]
+	b.quick.refresh()
+	b._input(_key(KEY_C, true))
+	b._input(_key(KEY_Z, true))
+	b._cycle_speed()
+	b._cycle_speed()
+	b._cycle_speed()
+	b._cycle_speed()
+	b.info.show_for(myregs[0])
+	print("smoke: battle comfort ", bc)
+	if bc.has(false):
+		print("smoke: FAIL battle comfort")
 	b._on_card(-1)
 	b._form("quadrato")
 	b._start()

@@ -344,11 +344,45 @@ func _initialize() -> void:
 	_map()
 	_seas()
 	_large_world()
+	_presets()
 	_tongues()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)
 
+
+## ready-made lines of battle: everybody has a place inside the zone, and the lines differ
+func _presets() -> void:
+	var sim := BattleSim.new()
+	sim.setup({"seed": 5, "max_per_side": 300, "armies": [army([["swords", 40], ["spears", 40], ["militia", 30], ["archers", 30], ["lightcav", 20], ["knights", 20]], false, 1), army([["spears", 60]], false, 1)]})
+	var z := sim.deploy_zone(0)
+	var mine: Array = sim.regs.filter(func(r): return r.side == 0 and not r.captain and r.machine == "")
+	var plans := {}
+	for name in BattleSim.PRESETS:
+		var plan := sim.preset_plan(0, name)
+		var ok := true
+		for r in mine:
+			ok = ok and plan.has(r.id) and z.grow(0.5).has_point(plan[r.id][0])
+		check(ok, "preset %s: every platoon has a place in the zone" % name)
+		plans[name] = plan
+	var cavx := func(name: String) -> float:
+		var sum := 0.0
+		var k := 0
+		for r in mine:
+			if r.kind() == "cav":
+				sum += float(plans[name][r.id][0].x)
+				k += 1
+		return sum / maxf(1.0, float(k))
+	check(float(cavx.call("destra")) > sim.W * 0.5 and float(cavx.call("sinistra")) < sim.W * 0.5, "preset: the strong wing is on the side asked for")
+	var same := true
+	for r in mine:
+		same = same and plans["tenaglia"][r.id][0].is_equal_approx(plans["classico"][r.id][0])
+	check(not same, "preset: the pincers are not the classic line")
+	var before := sim.regs[mine[0].id].pos
+	sim.preset_plan(0, "tenaglia")
+	check(sim.regs[mine[0].id].pos == before, "preset: drawing a plan moves nobody")
+	sim.preset_deploy(0, "profondita")
+	check(z.grow(0.5).has_point(sim.regs[mine[0].id].pos), "preset: applied, the platoons stand in the zone")
 
 ## six languages: the same texts everywhere, the same placeholders, composed sentences too
 func _tongues() -> void:

@@ -1,3 +1,5 @@
+> **Stato: realizzato** nel ramo `feat/battaglia-comoda` (blocchi A-D, schema mouse e tastiera, musica nuova generata in codice in `scripts/core/score.gd`). Impostazioni in Opzioni > Comandi di battaglia; guida dei tasti con F1 o il bottone in alto.
+
 # Battaglie: come renderle più comode da giocare
 
 Valutazione del 11 dicembre 2026, fatta leggendo `battle_screen.gd`, `command_bar.gd`, `reg_card.gd`, `battle_sim.gd` (schieramento e ordini) e guardando gli scatti di `--hud` (schieramento, abilità, capitano, assedi) e la versione nel browser. Non cambia nessuna regola della simulazione: tutto quello che segue sta nell'interfaccia, tranne gli schieramenti rapidi, che sono una funzione pura del motore e si testano.

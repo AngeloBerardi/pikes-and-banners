@@ -16,6 +16,9 @@ var sfx_volume := 0.8
 var music_volume := 0.6
 var battle_speed := 1.0
 var camera_invert := false
+var line_mode := "press"      # touch: the battle line is drawn "press" (after a short hold) or "drag" (straight away, as before)
+var slow_orders := true       # battle: time slows down for a few seconds while you give orders
+var controls := "auto"        # battle controls: "auto" (touch screen or not), "touch" or "mouse" (mouse and keyboard)
 var quality := 1             # 0 light, 1 medium, 2 high
 var fps_cap := 0             # frames per second at most (0 = as many as the screen takes)
 var show_fps := false
@@ -286,6 +289,9 @@ func load_cfg() -> void:
 	music_volume = float(c.get_value("audio", "music", music_volume))
 	battle_speed = float(c.get_value("game", "battle_speed", battle_speed))
 	camera_invert = bool(c.get_value("game", "camera_invert", camera_invert))
+	line_mode = str(c.get_value("game", "line_mode", line_mode))
+	slow_orders = bool(c.get_value("game", "slow_orders", slow_orders))
+	controls = str(c.get_value("game", "controls", controls))
 	lean_battle = bool(c.get_value("video", "lean_battle", lean_battle))
 	toured = bool(c.get_value("game", "toured", toured))
 	# new in 0.4: on a phone the frame rate starts capped at 60
@@ -308,6 +314,9 @@ func save_cfg() -> void:
 	c.set_value("audio", "music", music_volume)
 	c.set_value("game", "battle_speed", battle_speed)
 	c.set_value("game", "camera_invert", camera_invert)
+	c.set_value("game", "line_mode", line_mode)
+	c.set_value("game", "slow_orders", slow_orders)
+	c.set_value("game", "controls", controls)
 	c.set_value("video", "lean_battle", lean_battle)
 	c.set_value("game", "toured", toured)
 	c.set_value("video", "fps_cap", fps_cap)
