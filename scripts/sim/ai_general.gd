@@ -30,6 +30,7 @@ var started_at := 0
 var contact_at := -1       # tick of the first blows
 var wing := 1.0            # the strong wing of the oblique order
 var only_allies := false   # commands only the allied platoons on the player's side
+var hill_guard := -1       # the platoon sent to take and keep the hill in the middle (sim.obj)
 
 func _init(p_sim: BattleSim, p_side: int, p_level: int, p_doctrine := "") -> void:
 	sim = p_sim
@@ -305,9 +306,17 @@ func think() -> void:
 		for f: Regiment in mine:
 			if f.fight_t > 0 and f.engaged:
 				contact_at = sim.tick
+	_take_hill(mine)
 	for r: Regiment in mine:
 		var near := _nearest(r, theirs)
 		var dn: float = r.pos.distance_to(near.pos)
+		if r.id == hill_guard:
+			# on the hill he stands; he fights only what climbs up to him
+			if dn < 14.0:
+				_go(r, near, false)
+			elif r.pos.distance_to(sim.obj) > 6.0 and r.order != "move":
+				_march(r, sim.obj, true)
+			continue
 		if reserve.has(r.id):
 			if _release_reserve(r, mine, theirs, dn, waited):
 				reserve.erase(r.id)
@@ -337,6 +346,26 @@ func think() -> void:
 	_formations(mine, theirs)
 	if level >= 3 or doctrine == "caccia":
 		_hunt_captain(mine)
+
+## one platoon of foot (or horse, if there is no foot) goes for the hill; a new one if it breaks
+func _take_hill(mine: Array) -> void:
+	if only_allies or sim.obj.x < 0.0 or level < 1 or doctrine == "carica":
+		return
+	if hill_guard >= 0 and sim.regs[hill_guard].is_active():
+		return
+	hill_guard = -1
+	var best: Regiment = null
+	var bd := 1e9
+	for r: Regiment in mine:
+		if r.type == "guard" or reserve.has(r.id) or r.engaged or r.machine != "" or r.is_ranged():
+			continue
+		var d := r.pos.distance_to(sim.obj) * (1.0 if r.kind() == "foot" else 1.6)
+		if d < bd:
+			bd = d
+			best = r
+	if best != null and mine.size() >= 3:
+		hill_guard = best.id
+		_march(best, sim.obj, true)
 
 func _release_reserve(r: Regiment, mine: Array, theirs: Array, dn: float, waited: int) -> bool:
 	if dn < 20.0 or mine.size() <= reserve.size() + 1:
@@ -493,7 +522,7 @@ func _cavalry(r: Regiment, theirs: Array, mine: Array, near: Regiment, dn: float
 				t = e
 		if t == null:
 			for e: Regiment in theirs:
-				if e.kind() == "archer" and e.pos.distance_to(r.pos) < 75.0:
+				if e.kind() == "archer" and e.pos.distance_to(r.pos) < 110.0:
 					t = e
 		var pinners := false
 		for f: Regiment in mine:
@@ -524,7 +553,7 @@ func _cavalry(r: Regiment, theirs: Array, mine: Array, near: Regiment, dn: float
 	if t == null:
 		return
 	var staged: bool = flankers.get(r.id, false)
-	if not staged and r.pos.distance_to(t.pos) > 25.0 and doctrine != "muro":
+	if not staged and r.pos.distance_to(t.pos) > 25.0 and doctrine != "muro" and t.kind() != "archer":
 		var side_sign := 1.0 if r.pos.x > t.pos.x else -1.0
 		var wp := t.pos + t.right() * side_sign * (t.front_width() * 0.5 + 18.0) - t.face * (t.depth() + 10.0)
 		wp.x = clampf(wp.x, 6, sim.W - 6)

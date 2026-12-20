@@ -45,10 +45,15 @@ func refresh() -> void:
 		remove_child(ch)
 		ch.queue_free()
 	_note = null
+	# room in the one bar: with many arms at once, the keys shrink to their sign (the name stays as a tip)
+	var extras := (2 if sim.gate_hp > 0.0 else 1) if defending else 0
+	extras += 1 if aim else 0
+	var few := abs.size() + extras <= 3
 	for ab in abs:
 		var data: Dictionary = DB.ABILITIES[ab]
 		var ids: Array = abs[ab]
-		var b := TouchKey.make(data["icon"], L.t(data["name"]), Vector2(176, 56))
+		var b := TouchKey.make(data["icon"], L.t(data["name"]) if few else "", Vector2(160 if few else 64, 56))
+		b.tooltip_text = L.t(data["name"])
 		b.name = "ab_" + ab
 		if ids.size() > 1:
 			b.badge = str(ids.size())
@@ -69,7 +74,8 @@ func refresh() -> void:
 				screen._toast(L.t(data["name"]) + ": " + L.t(data["desc"])))
 		add_child(b)
 	if defending:
-		var oil := TouchKey.make("cauldron", L.t("Olio bollente"), Vector2(176, 56))
+		var oil := TouchKey.make("cauldron", L.t("Olio bollente") if few else "", Vector2(160 if few else 64, 56))
+		oil.tooltip_text = L.t("Olio bollente")
 		oil.name = "oil"
 		oil.wait = func() -> float: return float(sim.oil_cd) / 220.0
 		oil.enabled = func() -> bool: return sim.oil > 0 and sim.oil_cd <= 0 and sim.gate_hp > 0.0
@@ -78,22 +84,26 @@ func refresh() -> void:
 				screen._toast(L.t("L'olio non è pronto") if sim.oil > 0 else L.t("L'olio è finito")))
 		add_child(oil)
 		if sim.gate_hp > 0.0:
-			var gate := TouchKey.make("door", L.t("Sortita"), Vector2(150, 56))
+			var gate := TouchKey.make("door", L.t("Sortita") if few else "", Vector2(150 if few else 64, 56))
+			gate.tooltip_text = L.t("Sortita")
+			gate.set_meta("few", few)
 			gate.name = "gate"
 			gate.down.connect(func(): sim.open_gate(not sim.gate_open))
 			add_child(gate)
 	if aim:
-		var free := TouchKey.make("target", L.t("Mira libera"), Vector2(150, 56))
+		var free := TouchKey.make("target", L.t("Mira libera") if few else "", Vector2(150 if few else 64, 56))
+		free.tooltip_text = L.t("Mira libera")
 		free.down.connect(func():
 			for id in _throwers():
 				sim.regs[id].aim = {}
 			screen._toast(L.t("Le macchine scelgono da sole il bersaglio")))
 		add_child(free)
-		_note = UI.label(L.t("Tocca le mura o un nemico per bersagliarlo"), 15, UI.PARCH)
-		_note.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-		_note.add_theme_constant_override("outline_size", 5)
-		_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		add_child(_note)
+		if few:
+			_note = UI.label(L.t("Tocca le mura o un nemico per bersagliarlo"), 15, UI.PARCH)
+			_note.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+			_note.add_theme_constant_override("outline_size", 5)
+			_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			add_child(_note)
 	_live(abs)
 
 func _live(abs: Dictionary) -> void:
@@ -103,7 +113,8 @@ func _live(abs: Dictionary) -> void:
 	var gate := get_node_or_null("gate") as TouchKey
 	if gate:
 		gate.lit = sim.gate_open
-		gate.caption = L.t("Chiudi la porta") if sim.gate_open else L.t("Sortita")
+		if gate.get_meta("few", true):
+			gate.caption = L.t("Chiudi la porta") if sim.gate_open else L.t("Sortita")
 	var sk := get_node_or_null("ab_skirmish") as TouchKey
 	if sk and abs.has("skirmish"):
 		sk.lit = abs["skirmish"].all(func(id): return sim.regs[id].skirm)

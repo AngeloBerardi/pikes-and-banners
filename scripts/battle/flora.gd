@@ -952,7 +952,9 @@ static func shade(mi: MultiMeshInstance3D, simple: Mesh) -> void:
 	copy.use_colors = true
 	copy.mesh = simple
 	copy.instance_count = m.instance_count
-	copy.buffer = m.buffer
+	var buf := m.buffer
+	if buf.size() == m.instance_count * 20:     # without a screen (headless) the buffer comes back empty
+		copy.buffer = buf
 	var s := MultiMeshInstance3D.new()
 	s.multimesh = copy
 	s.material_override = mi.material_override

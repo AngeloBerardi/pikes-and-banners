@@ -18,6 +18,8 @@ var battle_speed := 1.0
 var camera_invert := false
 var line_mode := "press"      # touch: the battle line is drawn "press" (after a short hold) or "drag" (straight away, as before)
 var slow_orders := true       # battle: time slows down for a few seconds while you give orders
+var drama := true             # battle: a moment of slow motion at the great moments (clash, rout, hill taken)
+var diagnostics := false      # battle: write the step of every frame to a file (crash hunt); on by itself after a crash
 var controls := "auto"        # battle controls: "auto" (touch screen or not), "touch" or "mouse" (mouse and keyboard)
 var quality := 1             # 0 light, 1 medium, 2 high
 var fps_cap := 0             # frames per second at most (0 = as many as the screen takes)
@@ -184,7 +186,7 @@ func stage(text: String) -> void:
 	stage_file.flush()
 
 func stage_start(on: bool) -> void:
-	stage_on = on and not OS.has_feature("headless")
+	stage_on = on and not OS.has_feature("headless") and (diagnostics or crashed)
 	if not on and stage_file:
 		stage_file.close()
 		stage_file = null
@@ -291,6 +293,8 @@ func load_cfg() -> void:
 	camera_invert = bool(c.get_value("game", "camera_invert", camera_invert))
 	line_mode = str(c.get_value("game", "line_mode", line_mode))
 	slow_orders = bool(c.get_value("game", "slow_orders", slow_orders))
+	drama = bool(c.get_value("game", "drama", drama))
+	diagnostics = bool(c.get_value("game", "diagnostics", diagnostics))
 	controls = str(c.get_value("game", "controls", controls))
 	lean_battle = bool(c.get_value("video", "lean_battle", lean_battle))
 	toured = bool(c.get_value("game", "toured", toured))
@@ -316,6 +320,8 @@ func save_cfg() -> void:
 	c.set_value("game", "camera_invert", camera_invert)
 	c.set_value("game", "line_mode", line_mode)
 	c.set_value("game", "slow_orders", slow_orders)
+	c.set_value("game", "drama", drama)
+	c.set_value("game", "diagnostics", diagnostics)
 	c.set_value("game", "controls", controls)
 	c.set_value("video", "lean_battle", lean_battle)
 	c.set_value("game", "toured", toured)

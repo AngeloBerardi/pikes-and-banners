@@ -86,8 +86,9 @@ func _draw() -> void:
 	else:
 		var rect := Rect2(Vector2.ZERO, size)
 		draw_style_box(UI.sb(bg, line, 2, 6, 0), rect)
-		Glyph.paint(self, glyph, Vector2(8, (size.y - 30) * 0.5), 30.0, ink)
-		draw_string(f, Vector2(44, size.y * 0.5 + 6), caption, HORIZONTAL_ALIGNMENT_LEFT, size.x - 50, 15, ink)
+		Glyph.paint(self, glyph, Vector2(8 if caption != "" else (size.x - 30) * 0.5, (size.y - 30) * 0.5), 30.0, ink)
+		if caption != "":
+			draw_string(f, Vector2(44, size.y * 0.5 + 6), caption, HORIZONTAL_ALIGNMENT_LEFT, size.x - 50, 15, ink)
 		if left > 0.0:
 			draw_rect(Rect2(2, 2, (size.x - 4) * left, size.y - 4), Color(0, 0, 0, 0.55))
 	if keycap != "":

@@ -95,6 +95,10 @@ var ov_back := {}
 var help_card: Control
 var long_ready := false         # touch: the press has lasted long enough to draw a line
 var group_chips: Array = []
+var moment: MomentBanner
+var hurt := {}                  # reg id -> [men a moment ago, real time of the last loss]: the banner flashes
+var drama_t := 0.0              # real seconds of slow motion left after a great moment
+var moment_cd := 0.0
 
 func _ready() -> void:
 	theme = UI.theme()
@@ -111,15 +115,15 @@ func _ready() -> void:
 	Settings.crumb("interfaccia costruita")
 	RenderingServer.frame_post_draw.connect(_frame_drawn)
 	RenderingServer.frame_pre_draw.connect(_frame_start)
-	pivot = Vector3(sim.W * 0.5, 0, sim.H - 46)
+	pivot = Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 6.0)
 	yaw = 0.0
 	dist = 105.0
 	if not sim.siege:
 		# both armies in sight while you deploy
 		pivot = Vector3(sim.W * 0.5, 0, sim.H * 0.5)
-		dist = 175.0
+		dist = 150.0
 		ov_on = true
-		ov_back = {"p": Vector3(sim.W * 0.5, 0, sim.H - 46), "d": 105.0}
+		ov_back = {"p": Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 6.0), "d": 105.0}
 	if sim.siege and sim.def_side == 0:
 		# from inside the town, looking out over our own walls
 		pivot = Vector3(sim.W * 0.5, 0, sim.wall_y + 10.0)
@@ -218,6 +222,8 @@ func _frame_drawn() -> void:
 
 ## a line a second in user://battle_trace.txt (opened and closed each time, so it survives a hard crash)
 func _trace(delta: float) -> void:
+	if not Settings.stage_on:
+		return
 	trace_t -= delta
 	if trace_t > 0.0:
 		return
@@ -329,7 +335,7 @@ func _process(delta: float) -> void:
 	Settings.stage("inizio del fotogramma")
 	_trace(delta)
 	if sim.phase == "battle" and not paused:
-		acc += delta * speed * Settings.battle_speed * (0.25 if slow_t > 0.0 else 1.0)
+		acc += delta * speed * Settings.battle_speed * (0.25 if slow_t > 0.0 else 1.0) * (0.3 if drama_t > 0.0 else 1.0)
 		var steps := 0
 		while acc >= BattleSim.DT and steps < 4:
 			view.snapshot()
@@ -344,6 +350,8 @@ func _process(delta: float) -> void:
 		if steps == 4:
 			acc = 0.0
 	slow_t = maxf(0.0, slow_t - delta)
+	drama_t = maxf(0.0, drama_t - delta)
+	moment_cd = maxf(0.0, moment_cd - delta)
 	_keys_pan(delta)
 	if flying:
 		var k := 1.0 - exp(-delta * 5.0)
@@ -387,6 +395,23 @@ func _battle_sounds() -> void:
 		clash_t = 0.12
 
 var first_events := {}
+var first_rout := [false, false]
+var clashed := false
+var moment_last := {}            # kind -> real time of its last ribbon
+
+## a great moment: the ribbon in the middle, and (if it is a big one) a second of slow motion
+func _moment(kind: String, title: String, line: String, tint: Color, glyph := "", slow := false, every := 4.0) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if not slow and (moment_cd > 0.0 or now - float(moment_last.get(kind, -99.0)) < every):
+		return
+	moment_last[kind] = now
+	moment_cd = 2.2
+	if moment == null or Settings.lean_battle:
+		_toast(title + "  " + line)
+		return
+	moment.show_moment(title, line, tint, glyph)
+	if slow and Settings.drama and not paused:
+		drama_t = 1.2
 
 ## a notice at most once every few seconds for the same kind of thing
 func _say(kind: String, text: String, every := 60) -> void:
@@ -406,9 +431,30 @@ func _on_event(kind: String, d: Dictionary) -> void:
 		"charge":
 			if sim.regs[d["reg"]].side == 0:
 				Sfx.play("horn", 0.7)
+				_moment("charge", L.t("Carica!"), L.unit_name(sim.regs[d["reg"]].type), UI.BRASS, "charge", false, 6.0)
+		"flank":
+			var r: Regiment = sim.regs[d["reg"]]
+			if r.side == 1:
+				_moment("flank1", L.t("Alle spalle!") if d["rear"] else L.t("Di fianco!"), L.t("%s presi sul fianco scoperto") % L.unit_name(r.type), UI.GREEN.lightened(0.2), "charge", false, 7.0)
+			else:
+				_moment("flank0", L.t("Ci aggirano!"), L.t("%s attaccati sul fianco: aiutali o girali") % L.unit_name(r.type), UI.RED.lightened(0.2), "shield", false, 7.0)
+		"objective":
+			var who := int(d["side"])
+			if who == 0:
+				_moment("hill", L.t("Il colle è nostro!"), L.t("Gli uomini prendono coraggio, il nemico lo perde"), UI.GREEN.lightened(0.2), "flag", true)
+				Sfx.play("horn", 1.0)
+			elif who == 1:
+				_moment("hill", L.t("Hanno preso il colle!"), L.t("Riprendetelo, o il morale crollerà"), UI.RED.lightened(0.2), "flag", true)
+				Sfx.play("drum", 0.9)
+			else:
+				_toast(L.t("Il colle è di nuovo conteso"))
 		"rout":
 			var r: Regiment = sim.regs[d["reg"]]
-			_toast(L.t("In rotta: ") + L.unit_name(r.type) + (L.t(" (nemici)") if r.side == 1 else ""))
+			if r.side == 1:
+				_moment("rout1", L.t("Fuggono!"), L.t("In rotta: ") + L.unit_name(r.type) + L.t(" (nemici)"), UI.GREEN.lightened(0.2), "flag", not first_rout[1])
+			else:
+				_moment("rout0", L.t("Cedono!"), L.t("In rotta: ") + L.unit_name(r.type), UI.RED.lightened(0.2), "flag", not first_rout[0])
+			first_rout[r.side] = true
 		"rally":
 			_toast(L.t("Si riorganizzano: ") + L.unit_name(sim.regs[d["reg"]].type))
 		"ability":
@@ -416,7 +462,10 @@ func _on_event(kind: String, d: Dictionary) -> void:
 				var r: Regiment = sim.regs[d["reg"]]
 				_say("ability", L.t("Il nemico: ") + L.t(DB.ABILITIES[d["ab"]]["name"]) + "  (" + L.unit_name(r.type) + ")", 40)
 		"captain_down":
-			_toast(L.t("Il capitano è caduto!") if d["side"] == 0 else L.t("Il condottiero nemico è caduto!"))
+			if d["side"] == 0:
+				_moment("cap", L.t("Il capitano è caduto!"), L.t("Gli uomini vacillano"), UI.RED.lightened(0.2), "captain", true, 0.0)
+			else:
+				_moment("cap", L.t("Il condottiero nemico è caduto!"), L.t("I suoi uomini vacillano"), UI.GREEN.lightened(0.2), "captain", true, 0.0)
 			if d["side"] == 0 and sim.direct:
 				_set_direct(false)
 		"cry":
@@ -507,79 +556,59 @@ func _build_hud() -> void:
 	toast.offset_top = 70
 	toast.offset_left = -300; toast.offset_right = 300
 	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	toast.add_theme_constant_override("outline_size", 6)
 	hud.add_child(toast)
-	# bottom: cards between two medallions
+	# the great moments of the fight: a ribbon across the middle of the screen
+	moment = MomentBanner.new()
+	moment.set_anchors_preset(Control.PRESET_CENTER)
+	moment.offset_left = -360; moment.offset_right = 360
+	moment.offset_top = -150; moment.offset_bottom = -78
+	hud.add_child(moment)
+	# bottom: ONE strip of cards (all, then each platoon); a double tap on a card takes all of its kind
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	scroll.offset_left = 128; scroll.offset_right = -128
-	scroll.offset_top = -118; scroll.offset_bottom = -6
+	scroll.offset_left = 10; scroll.offset_right = -112
+	scroll.offset_top = -100; scroll.offset_bottom = -4
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	hud.add_child(scroll)
 	cards_box = UI.hbox(6)
 	scroll.add_child(cards_box)
 	_add_card(-1)
-	for g in [-2, -3, -4]:
-		_add_card(g)
 	for r in sim.regs:
 		if r.side == 0 and not r.captain and not r.ally:
 			_add_card(r.id)
-	# saved groups: a tap calls one back, a long press saves the chosen platoons in it
-	for g in [1, 2, 3]:
-		var chip := Button.new()
-		chip.custom_minimum_size = Vector2(54, 104)
-		chip.text = str(g)
-		chip.tooltip_text = L.t("Gruppo %d: tocco per richiamare, pressione lunga per salvare") % g
-		var gi: int = g
-		var down_at := [0]
-		chip.button_down.connect(func(): down_at[0] = Time.get_ticks_msec())
-		chip.button_up.connect(func():
-			if Time.get_ticks_msec() - int(down_at[0]) > 600 and not sel.is_empty():
-				groups[gi] = sel.duplicate()
-				_toast(L.t("Gruppo %d salvato") % gi)
-				Sfx.play("order")
-			elif groups.has(gi):
-				sel = (groups[gi] as Array).filter(func(id): return sim.regs[id].is_active())
-				_center_on_sel()
-				Sfx.play("click"))
-		cards_box.add_child(chip)
-		group_chips.append(chip)
-	# medallions
-	var ord := _medallion("flag", L.t("Ordini"), _toggle_fan)
-	ord.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	ord.position = Vector2(14, -122)
-	ord.offset_left = 14; ord.offset_top = -124; ord.offset_right = 124; ord.offset_bottom = -14
-	hud.add_child(ord)
+	# the captain, bottom right
 	cap_btn = _medallion("captain", L.t("Capitano"), func(): _set_direct(not sim.direct))
 	cap_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	cap_btn.offset_left = -124; cap_btn.offset_top = -124; cap_btn.offset_right = -14; cap_btn.offset_bottom = -14
+	cap_btn.offset_left = -104; cap_btn.offset_top = -100; cap_btn.offset_right = -8; cap_btn.offset_bottom = -4
 	hud.add_child(cap_btn)
 	if sim.captain_reg[0] < 0:
 		cap_btn.visible = false
 	if not view.hero_look.is_empty():
 		# his own face on the button that puts you in his saddle
 		cap_btn.get_child(0).visible = false
-		var face := Portraits.round_of(Portraits.captain(view.hero_look, 128), 76)
-		face.position = Vector2(17, 6)
-		face.size = Vector2(76, 76)
+		var face := Portraits.round_of(Portraits.captain(view.hero_look, 128), 62)
+		face.position = Vector2(17, 4)
+		face.size = Vector2(62, 62)
 		cap_btn.add_child(face)
 	_build_fan()
 	_build_direct()
-	cmd_bar = CommandBar.new()
-	cmd_bar.setup(self)
-	cmd_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	cmd_bar.offset_left = 128; cmd_bar.offset_right = -128
-	cmd_bar.offset_top = -184; cmd_bar.offset_bottom = -126
-	cmd_bar.visible = false
-	hud.add_child(cmd_bar)
-	_build_foe()
+	# ONE bar of orders over the cards: the four given most, "more", then the arms of the chosen platoons
 	quick = QuickBar.new()
 	quick.setup(self)
 	quick.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	quick.offset_left = 128; quick.offset_right = -128
-	quick.offset_top = -250; quick.offset_bottom = -190
+	quick.offset_left = 10; quick.offset_right = -10
+	quick.offset_top = -164; quick.offset_bottom = -106
 	quick.visible = false
 	hud.add_child(quick)
 	hud.add_child(quick.forms)
+	cmd_bar = CommandBar.new()
+	cmd_bar.setup(self)
+	cmd_bar.visible = false
+	quick.add_child(cmd_bar)
+	_build_foe()
 	info = RegInfo.new()
 	info.sim = sim
 	info.set_anchors_preset(Control.PRESET_CENTER_LEFT)
@@ -589,42 +618,42 @@ func _build_hud() -> void:
 	deploy_panel.setup(self)
 	deploy_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	deploy_panel.offset_left = -440; deploy_panel.offset_right = 440
-	deploy_panel.offset_top = -366; deploy_panel.offset_bottom = -214
+	deploy_panel.offset_top = -340; deploy_panel.offset_bottom = -188
 	hud.add_child(deploy_panel)
 	deploy_btn = UI.button(L.t("Schieramenti"), func():
 		deploy_panel.visible = not deploy_panel.visible
-		deploy_panel._sync(), 0, 64)
+		deploy_panel._sync(), 0, 60)
 	deploy_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	deploy_btn.offset_left = -430; deploy_btn.offset_right = -140
-	deploy_btn.offset_top = -200; deploy_btn.offset_bottom = -136
+	deploy_btn.offset_top = -172; deploy_btn.offset_bottom = -112
 	hud.add_child(deploy_btn)
 	# deploy button
 	start_btn = UI.primary(L.t("Alla battaglia!"), _start)
 	start_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	start_btn.offset_left = -130; start_btn.offset_right = 130
-	start_btn.offset_top = -200; start_btn.offset_bottom = -136
+	start_btn.offset_top = -172; start_btn.offset_bottom = -112
 	hud.add_child(start_btn)
 
 func _medallion(glyph: String, tip: String, cb: Callable) -> Control:
 	var m := Button.new()
-	m.custom_minimum_size = Vector2(110, 110)
+	m.custom_minimum_size = Vector2(96, 96)
 	m.tooltip_text = tip
-	var st := UI.sb(UI.WOOD_L, UI.BRASS, 4, 55, 0)
+	var st := UI.sb(UI.WOOD_L, UI.BRASS, 4, 48, 0)
 	m.add_theme_stylebox_override("normal", st)
 	m.add_theme_stylebox_override("hover", st)
-	m.add_theme_stylebox_override("pressed", UI.sb(UI.BRASS_D, UI.BRASS, 4, 55, 0))
+	m.add_theme_stylebox_override("pressed", UI.sb(UI.BRASS_D, UI.BRASS, 4, 48, 0))
 	m.pressed.connect(func():
 		Sfx.play("click")
 		cb.call())
 	var g := Glyph.new()
 	g.kind = glyph
 	g.set_anchors_preset(Control.PRESET_FULL_RECT)
-	g.offset_left = 26; g.offset_top = 22; g.offset_right = -26; g.offset_bottom = -30
+	g.offset_left = 24; g.offset_top = 14; g.offset_right = -24; g.offset_bottom = -30
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	m.add_child(g)
-	var l := UI.label(tip, 16, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
+	var l := UI.label(tip, 14, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
 	l.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	l.offset_top = -30; l.offset_bottom = -8
+	l.offset_top = -28; l.offset_bottom = -8
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	m.add_child(l)
 	return m
@@ -637,7 +666,7 @@ var minimap: Control
 func _build_fan() -> void:
 	fan = UI.card(10, Color(0.06, 0.05, 0.045, 0.92))
 	fan.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	fan.offset_left = 14; fan.offset_top = -384; fan.offset_right = 600; fan.offset_bottom = -132
+	fan.offset_left = 10; fan.offset_top = -420; fan.offset_right = 596; fan.offset_bottom = -170
 	fan.visible = false
 	hud.add_child(fan)
 	var v := UI.vbox(8)
@@ -768,6 +797,9 @@ func _draw_minimap() -> void:
 		minimap.draw_line(Vector2(0, sim.wall_y * k.y), Vector2(s.x, sim.wall_y * k.y), UI.PARCH, 2.0)
 	var c0: Color = view.soldier_mat.get_shader_parameter("team0")
 	var c1: Color = view.soldier_mat.get_shader_parameter("team1")
+	if sim.obj.x >= 0.0:
+		var hc := UI.BRASS if sim.obj_hold < 0 else (c0 if sim.obj_hold == 0 else c1)
+		minimap.draw_arc(sim.obj * k, BattleSim.OBJ_R * k.x, 0, TAU, 16, hc, 2.0)
 	for r in sim.regs:
 		if r.alive <= 0 or r.mstate == Regiment.M.GONE:
 			continue
@@ -1000,6 +1032,8 @@ func _draw_tags_core() -> void:
 	var f := get_theme_default_font()
 	var c1: Color = view.soldier_mat.get_shader_parameter("team1")
 	var c0: Color = view.soldier_mat.get_shader_parameter("team0")
+	_draw_hill(f, c0, c1)
+	var now := Time.get_ticks_msec()
 	for r in sim.regs:
 		if r.alive <= 0 or r.mstate == Regiment.M.GONE:
 			continue
@@ -1010,10 +1044,21 @@ func _draw_tags_core() -> void:
 		var p := PixelArt.to_screen(svc, cam.unproject_position(w))
 		tag_pos[r.id] = p
 		var big := sel.has(r.id)
-		var s := 34.0 if dist < 140.0 else 26.0
+		var s := 42.0 if dist < 140.0 else 32.0
+		if r.captain:
+			s *= 0.8
 		var rect := Rect2(p - Vector2(s * 0.5, s), Vector2(s, s))
 		var team := (c0.lightened(0.35) if r.ally else c0) if r.side == 0 else c1
 		var border := UI.BRASS if big else Color(0.1, 0.07, 0.05)
+		# men lost just now: the standard flashes red
+		var was: Array = hurt.get(r.id, [r.alive, -9999])
+		if r.alive < int(was[0]):
+			was = [r.alive, now]
+			hurt[r.id] = was
+		elif not hurt.has(r.id):
+			hurt[r.id] = was
+		if now - int(was[1]) < 380:
+			border = UI.RED
 		if r.mstate == Regiment.M.ROUTING:
 			border = UI.RED if (Time.get_ticks_msec() / 250) % 2 == 0 else Color(0.1, 0.07, 0.05)
 		tags.draw_rect(rect.grow(2.0 if big else 1.0), border)
@@ -1035,19 +1080,63 @@ func _draw_tags_core() -> void:
 		var mc := UI.GREEN if r.mstate == Regiment.M.OK else (UI.BRASS if r.mstate == Regiment.M.SHAKEN else UI.RED)
 		tags.draw_rect(Rect2(rect.position + Vector2(0, -6), Vector2(s, 4)), Color(0, 0, 0, 0.6))
 		tags.draw_rect(Rect2(rect.position + Vector2(0, -6), Vector2(s * m, 4)), mc)
-		if big and r.side == 0:
+		if (big or dist < 120.0) and not r.captain:
 			var men := str(int(round(r.alive * r.ratio)))
-			tags.draw_string_outline(f, rect.position + Vector2(s + 5, s * 0.7), men, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.8))
-			tags.draw_string(f, rect.position + Vector2(s + 5, s * 0.7), men, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UI.PARCH)
+			var fs := 17 if big else 14
+			tags.draw_string_outline(f, rect.position + Vector2(s + 5, s * 0.7), men, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.8))
+			tags.draw_string(f, rect.position + Vector2(s + 5, s * 0.7), men, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UI.PARCH if r.side == 0 else Color(UI.PARCH, 0.8))
 
 func _tag_at(screen: Vector2) -> int:
+	var best := -1
+	var bd := 1e9
 	for id in tag_pos:
 		var p: Vector2 = tag_pos[id]
-		if Rect2(p - Vector2(22, 40), Vector2(44, 46)).has_point(screen):
-			return id
-	return -1
+		if Rect2(p - Vector2(26, 48), Vector2(52, 54)).has_point(screen):
+			var d := screen.distance_to(p - Vector2(0, 22))
+			if d < bd:
+				bd = d
+				best = id
+	return best
+
+## the hill in the middle: a ring on the ground in the colour of who holds it, the flag, how far taken
+func _draw_hill(f: Font, c0: Color, c1: Color) -> void:
+	if sim.obj.x < 0.0:
+		return
+	var col := UI.BRASS if sim.obj_hold < 0 else (c0 if sim.obj_hold == 0 else c1)
+	var pts := PackedVector2Array()
+	for k in 33:
+		var a := TAU * k / 32.0
+		var q := sim.obj + Vector2(cos(a), sin(a)) * BattleSim.OBJ_R
+		var w := view.world(q.x, q.y) + Vector3(0, 0.4, 0)
+		if cam.is_position_behind(w):
+			return
+		pts.append(PixelArt.to_screen(svc, cam.unproject_position(w)))
+	tags.draw_polyline(pts, Color(0, 0, 0, 0.45), 6.0, true)
+	tags.draw_polyline(pts, Color(col, 0.9), 3.0, true)
+	var top := view.world(sim.obj.x, sim.obj.y) + Vector3(0, 9.0, 0)
+	if cam.is_position_behind(top):
+		return
+	var c := PixelArt.to_screen(svc, cam.unproject_position(top))
+	var r := 22.0
+	tags.draw_circle(c, r + 3.0, Color(0.07, 0.055, 0.045, 0.88))
+	var k := sim.obj_prog / float(BattleSim.OBJ_NEED)
+	if absf(k) > 0.01:
+		var who := c0 if k > 0.0 else c1
+		tags.draw_arc(c, r + 1.0, -PI * 0.5, -PI * 0.5 + TAU * absf(k), 32, who, 4.0, true)
+	tags.draw_arc(c, r + 3.0, 0, TAU, 32, Color(col, 0.9), 1.5, true)
+	Glyph.paint(tags, "flag", c - Vector2(14, 14), 28.0, col.lightened(0.2))
+	if sim.phase == "deploy" or sim.obj_hold < 0:
+		var tx := L.t("Il colle")
+		tags.draw_string_outline(f, c + Vector2(-80, r + 22), tx, HORIZONTAL_ALIGNMENT_CENTER, 160, 16, 4, Color(0, 0, 0, 0.85))
+		tags.draw_string(f, c + Vector2(-80, r + 22), tx, HORIZONTAL_ALIGNMENT_CENTER, 160, 16, UI.PARCH)
 
 func _hud_update(delta: float) -> void:
+	if not clashed and sim.phase == "battle" and sim.tick % 5 == 0:
+		for r in sim.regs:
+			if r.engaged and r.fight_t > 0 and not r.is_ranged() and not r.captain:
+				clashed = true
+				_moment("clash", L.t("Lo scontro!"), L.t("Le prime file sono alle mani"), UI.BRASS, "swords", true)
+				break
 	for pg in pings:
 		pg["t"] = float(pg["t"]) + delta
 	pings = pings.filter(func(x): return float(x["t"]) < 0.9)
@@ -1073,8 +1162,6 @@ func _hud_update(delta: float) -> void:
 	else:
 		top_msg.text = ""
 	cmd_bar.refresh()
-	if fan.visible:
-		cmd_bar.visible = false
 	if foe_box:
 		if foe_desc.visible != (sim.phase == "deploy"):
 			foe_desc.visible = sim.phase == "deploy"
@@ -1088,8 +1175,6 @@ func _hud_update(delta: float) -> void:
 	quick.refresh()
 	undo_btn.disabled = undo_stack.is_empty()
 	undo_btn.modulate.a = 0.4 if undo_stack.is_empty() else 1.0
-	for ch in group_chips:
-		ch.modulate = UI.BRASS if groups.has(int(ch.text)) else Color.WHITE
 	for c in cards:
 		c.selected = (c.reg_id >= 0 and sel.has(c.reg_id)) or (c.reg_id == -1 and sel.size() > 1 and sel.size() == _mine().size())
 	if toast_t > 0.0:
@@ -1130,7 +1215,10 @@ func _start() -> void:
 		ov_on = false
 		_fly_to(Vector3(c.x / n, 0, c.y / n - 10.0), 105.0)
 	Sfx.play("horn", 1.0)
-	_toast(L.t("Avanti!"))
+	if sim.obj.x >= 0.0:
+		_moment("start", L.t("Avanti!"), L.t("Prendete il colle al centro: chi lo tiene toglie il coraggio al nemico"), UI.BRASS, "flag")
+	else:
+		_toast(L.t("Avanti!"))
 
 func _toggle_pause() -> void:
 	paused = not paused
@@ -1224,19 +1312,18 @@ func _on_card(id: int) -> void:
 	if id >= 0:
 		var now := Time.get_ticks_msec()
 		if id == last_pick and now - last_pick_t < 420:
-			var t: String = sim.regs[id].type
-			sel = _mine().filter(func(x): return sim.regs[x].type == t)
+			# a double tap: all of its kind (foot, shooters, horse)
+			var kd: String = sim.regs[id].kind()
+			sel = _mine().filter(func(x): return sim.regs[x].kind() == kd)
 			last_pick = -9
+			_toast(L.t({"foot": "Tutti i fanti", "archer": "Tutti i tiratori", "cav": "Tutta la cavalleria"}.get(kd, "Tutti")))
 			return
 		last_pick = id
 		last_pick_t = now
 	if id == -1:
-		sel = _mine()
-		return
-	if id <= -2:
-		# group buttons: all infantry, all shooters, all horse
-		var kind: String = {-2: "foot", -3: "archer", -4: "cav"}[id]
-		sel = _mine().filter(func(x): return sim.regs[x].kind() == kind)
+		# "all": a second tap lets them all go
+		var everyone := _mine()
+		sel = [] if sel.size() == everyone.size() and not sel.is_empty() else everyone
 		return
 	if not sim.regs[id].is_active() and sim.phase != "deploy":
 		return
@@ -1692,7 +1779,7 @@ func _center_on_sel() -> void:
 func _toggle_overview() -> void:
 	if ov_on:
 		ov_on = false
-		_fly_to(ov_back.get("p", Vector3(sim.W * 0.5, 0, sim.H - 46)), float(ov_back.get("d", 105.0)))
+		_fly_to(ov_back.get("p", Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 6.0)), float(ov_back.get("d", 105.0)))
 	else:
 		ov_back = {"p": pivot, "d": dist}
 		ov_on = true
@@ -1881,6 +1968,8 @@ func _show_end() -> void:
 	sc.custom_minimum_size = Vector2(720, mini(260, 30 + 26 * res["per_reg"].size()))
 	sc.add_child(g)
 	v.add_child(sc)
+	if int(res.get("hill", -1)) >= 0:
+		v.add_child(UI.label(L.t("Il colle è rimasto a noi") if int(res["hill"]) == 0 else L.t("Il colle è rimasto al nemico"), 18, UI.GREEN.lightened(0.2) if int(res["hill"]) == 0 else UI.RED.lightened(0.3), HORIZONTAL_ALIGNMENT_CENTER))
 	if res["captain_dead"][0]:
 		v.add_child(UI.label(L.t("Il capitano è ferito gravemente"), 20, UI.RED, HORIZONTAL_ALIGNMENT_CENTER))
 	if Game.battle_from == "campaign":

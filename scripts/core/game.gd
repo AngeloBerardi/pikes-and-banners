@@ -10,6 +10,7 @@ var battle_from := ""          # "quick" | "campaign" | "menu"
 var last_report := ""
 var tourney_round := 0
 var tourney_town := -1
+var no_save := false            # the rapid playtest must not touch the player's own save
 
 const SCREENS := {
 	"menu": "res://scripts/ui/main_menu.gd",
@@ -189,7 +190,7 @@ func dress_company() -> void:
 	DB.player_color = Aspetto.colour(campaign.hero["look"])
 
 func save_campaign() -> void:
-	if campaign == null:
+	if campaign == null or no_save:
 		return
 	var f := FileAccess.open(SAVE, FileAccess.WRITE)
 	if f:

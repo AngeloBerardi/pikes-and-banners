@@ -104,13 +104,15 @@ func run() -> void:
 			await _snap("difesa", 2.5)
 			ws._close()
 			cc.towns[3].erase("siege")
-	if _want("village"):
-		for st in cc.sites:
-			if st["kind"] == "villaggio":
-				ws._open_site(int(st["id"]))
-				break
-		await _snap("village", 2.0)
-		ws._close()
+	for sv in [["village", "villaggio", "menu"], ["village_gente", "villaggio", "gente"], ["village_mercato", "villaggio", "mercato"],
+			["abbazia", "monastero", "menu"], ["locanda", "locanda", "menu"], ["rovina", "rovina", "menu"]]:
+		if _want(sv[0]):
+			for st in cc.sites:
+				if st["kind"] == sv[1]:
+					ws._open_site(int(st["id"]), sv[2])
+					break
+			await _snap(sv[0], 2.0)
+			ws._close()
 	if _want("fortuna"):
 		Ambizioni.count(cc, "bandit_wins")
 		Ambizioni.count(cc, "trade", 90)

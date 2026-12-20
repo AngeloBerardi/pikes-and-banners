@@ -14,6 +14,10 @@ const SIEGE_LIMIT := 15000
 const CLIMB := 45                 # ticks on the ladders
 const SEG_SIDE := 7               # wall stretches on each side of the gate
 const ENGINE_KINDS := ["ram", "tower", "catapult", "trebuchet", "ballista"]
+const FAR_PACE := 1.5              # marching pace when no enemy is near
+const FAR_DIST := 48.0
+const OBJ_R := 16.0                # the hill in the middle of the field: who holds it takes heart
+const OBJ_NEED := 120              # ticks of uncontested presence to take it
 
 signal event(kind: String, data: Dictionary)
 
@@ -70,6 +74,10 @@ var gate_mult := 1.0
 var climb_need := CLIMB
 var impacts: Array = []           # [tick, x, y, kind, number] for the view (stones, oil, smoke)
 var impact_n := 0
+var obj := Vector2(-1, -1)          # the hill to take (open field only); x < 0 = none
+var obj_hold := -1                   # side holding it
+var obj_prog := 0.0                  # -OBJ_NEED .. OBJ_NEED: toward side 0 when positive
+var obj_count := [0, 0]              # figures of each side on it, last count
 var gate_hp: float:
 	get:
 		return float(segs[gate_i]["hp"]) if siege else 0.0
@@ -170,6 +178,9 @@ func setup(cfg: Dictionary) -> void:
 	for side in 2:
 		auto_deploy(side)
 		power0[side] = side_power(side)
+	if not siege and cfg.get("objective", true):
+		obj = terrain.best_hill(H * 0.4, H * 0.6)
+		obj.x = clampf(obj.x, 40.0, W - 40.0)
 
 func _setup_walls(cfg: Dictionary) -> void:
 	def_side = int(cfg.get("def_side", 1))
@@ -475,9 +486,10 @@ func _hit_engine(r: Regiment, dmg: float) -> void:
 func deploy_zone(side: int) -> Rect2:
 	if siege and side == def_side:
 		return Rect2(12, wall_y - 46, W - 24, 45) if out > 0.0 else Rect2(12, wall_y + 1, W - 24, 45)
+	# the two zones face each other across about ninety metres: the first arrows fly at once
 	if side == 0:
-		return Rect2(12, H - 75, W - 24, 62)
-	return Rect2(12, 13, W - 24, 62)
+		return Rect2(12, H - 92, W - 24, 56)
+	return Rect2(12, 36, W - 24, 56)
 
 ## ready-made lines of battle for the open field; "classico" is the automatic one
 const PRESETS := ["classico", "tenaglia", "destra", "sinistra", "profondita"]
@@ -574,7 +586,7 @@ func _pack(list: Array, x0: float, dir: float, y: float, fwd: Vector2) -> void:
 func auto_deploy(side: int) -> void:
 	var z := deploy_zone(side)
 	var fwd := Vector2(0, -1) if side == 0 else Vector2(0, 1)
-	var front_y := z.position.y + z.size.y - 22.0 if side == 0 else z.position.y + 22.0
+	var front_y := z.position.y + 18.0 if side == 0 else z.end.y - 18.0
 	var inf: Array = []
 	var arc: Array = []
 	var cav: Array = []
@@ -914,6 +926,9 @@ func _tick() -> void:
 			ai[side].think()
 	if ally_ai != null and tick % 10 == 3:
 		ally_ai.think()
+	if tick % 5 == 0:
+		_mark_far()
+		_objective()
 	for q in regs.size():
 		_update_reg(regs[regs.size() - 1 - q] if tick % 2 == 0 else regs[q])
 	if direct:
@@ -925,6 +940,63 @@ func _tick() -> void:
 	_soldiers()
 	_land_shots()
 	_check_end()
+
+## who has no enemy within FAR_DIST marches at the quicker pace (see _speed)
+func _mark_far() -> void:
+	for r in regs:
+		if not r.is_active():
+			continue
+		var far := true
+		for o in regs:
+			if o.side != r.side and o.is_active() and o.machine == "" and o.pos.distance_squared_to(r.pos) < FAR_DIST * FAR_DIST:
+				far = false
+				break
+		r.far = far
+
+## the hill: taken by standing on it uncontested; the side that holds it takes heart, the other loses it
+func _objective() -> void:
+	if obj.x < 0.0 or phase != "battle":
+		return
+	var cnt := [0, 0]
+	var r2 := OBJ_R * OBJ_R
+	for i in n:
+		if sst[i] != 0:
+			continue
+		var rg := regs[sreg[i]]
+		if rg.machine != "" or rg.mstate >= Regiment.M.ROUTING:
+			continue
+		var dx := sx[i] - obj.x
+		var dy := sy[i] - obj.y
+		if dx * dx + dy * dy < r2:
+			cnt[rg.side] += 1
+	obj_count = cnt
+	if cnt[0] >= 4 and cnt[1] < 2:
+		obj_prog = minf(OBJ_NEED, obj_prog + 5.0)
+	elif cnt[1] >= 4 and cnt[0] < 2:
+		obj_prog = maxf(-OBJ_NEED, obj_prog - 5.0)
+	var now := obj_hold
+	if obj_prog >= OBJ_NEED:
+		now = 0
+	elif obj_prog <= -OBJ_NEED:
+		now = 1
+	elif obj_hold >= 0 and absf(obj_prog) < OBJ_NEED * 0.25:
+		now = -1                   # driven off: nobody holds it any more
+	if now != obj_hold:
+		obj_hold = now
+		event.emit("objective", {"side": now})
+		if now >= 0:
+			for r in regs:
+				if not r.is_active() or r.machine != "":
+					continue
+				if r.side == now:
+					r.morale = minf(r.morale + 8.0, float(r.u["morale"]) + 25.0)
+				else:
+					r.morale = maxf(0.0, r.morale - 5.0)
+	# held: the other side keeps looking up at the banner on the hill
+	if obj_hold >= 0 and tick % 50 == 0:
+		for r in regs:
+			if r.side != obj_hold and r.is_active() and r.machine == "" and r.mstate == Regiment.M.OK:
+				r.morale = maxf(0.0, r.morale - 0.6)
 
 func _build_grid() -> void:
 	ghead.fill(-1)
@@ -970,6 +1042,9 @@ func _speed(r: Regiment) -> float:
 			return 0.0
 		return float(r.u["spd"]) * clampf(float(r.alive) / r.n0, 0.3, 1.0)
 	s *= 1.0 - r.fatigue * 0.004
+	# far from any enemy the men step out: the approach is quick, the fight is not
+	if r.far and r.mstate == Regiment.M.OK and not r.captain:
+		s *= FAR_PACE
 	if weather == "Neve":
 		s *= 0.9
 	if r.kind() == "cav" and terrain.is_forest(r.pos.x, r.pos.y):
@@ -1779,6 +1854,9 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 	t.fight_t = 30
 	var anti := float(r.u["anti_cav"])
 	var p := 0.42 + (float(r.u["atk"]) + r.xp * 0.5 - float(t.u["def"]) - t.xp * 0.5) * 0.025
+	# bowmen caught by riders have nothing to stand them off with
+	if r.kind() == "cav" and t.kind() == "archer" and not t.skirm:
+		p += 0.16
 	# where am I relative to the enemy front?
 	var rel := Vector2(sx[i] - t.pos.x, sy[i] - t.pos.y)
 	var front := true
@@ -1793,10 +1871,14 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 		var fl: float = float(mods[r.side].get("flank", 0.0)) if r.side < mods.size() else 0.0
 		if dd < -0.3:
 			p += 0.25 + fl
+			if t.rear_t <= 0:
+				event.emit("flank", {"reg": t.id, "side": t.side, "rear": true})
 			t.rear_t = 20
 			front = false
 		elif dd < 0.3 and t.front_width() > 3.0:
 			p += 0.12 + fl
+			if t.flank_t <= 0 and t.rear_t <= 0:
+				event.emit("flank", {"reg": t.id, "side": t.side, "rear": false})
 			t.flank_t = 20
 			front = false
 	var chg_stopped := false
@@ -1955,7 +2037,7 @@ func _check_end() -> void:
 
 ## Losses in real men per army regiment: {side: {army_idx: men_lost}}, plus kills
 func results() -> Dictionary:
-	var out_ := {"winner": winner, "lost": [{}, {}], "kills": [0, 0], "captain_dead": captain_dead.duplicate(), "ticks": tick,
+	var out_ := {"winner": winner, "lost": [{}, {}], "kills": [0, 0], "captain_dead": captain_dead.duplicate(), "ticks": tick, "hill": obj_hold,
 		"cap_kills": cap_kills[0], "cap_shots": cap_shots[0], "parries": parries, "per_reg": []}
 	if siege:
 		out_["siege"] = true

@@ -40,6 +40,7 @@ var fatigue := 0.0
 var ammo := 0
 var reload := 0
 var engaged := false
+var far := false                     # no enemy near: marches at the quicker pace
 var charge_t := 0
 var flank_t := 0
 var rear_t := 0
