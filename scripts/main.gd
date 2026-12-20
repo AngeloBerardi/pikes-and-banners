@@ -47,6 +47,8 @@ func _ready() -> void:
 			var lw: Node = load("res://scripts/tools/look_world.gd").new()
 			lw.out = a.substr(8)
 			add_child(lw)
+		if a == "--playtest" or a.begins_with("--playtest="):
+			add_child(load("res://scripts/tools/playtest.gd").new())
 		if a.begins_with("--hud="):
 			var lh: Node = load("res://scripts/tools/look_hud.gd").new()
 			lh.out = a.substr(6)

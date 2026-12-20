@@ -7,9 +7,11 @@ signal tapped(id: int)
 var sim: BattleSim
 var reg_id := -1     # -1 = "all"
 var selected := false
+var last_alive := -1
+var hit_t := -9999
 
 func _init() -> void:
-	custom_minimum_size = Vector2(86, 104)
+	custom_minimum_size = Vector2(80, 92)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 func _gui_input(e: InputEvent) -> void:
@@ -23,7 +25,7 @@ func _process(_d: float) -> void:
 func _draw() -> void:
 	var r: Regiment = sim.regs[reg_id] if reg_id >= 0 else null
 	if r == null:
-		custom_minimum_size = Vector2(74, 104)
+		custom_minimum_size = Vector2(80, 92)
 	var bg := UI.WOOD_L
 	var border := UI.BRASS if selected else UI.BRASS_D
 	if r != null:
@@ -36,15 +38,22 @@ func _draw() -> void:
 	if r == null:
 		var g: String = {-1: "flag", -2: "spear", -3: "bow", -4: "horse"}.get(reg_id, "flag")
 		var tx: String = {-1: "Tutti", -2: "Fanti", -3: "Tiratori", -4: "Cavalli"}.get(reg_id, "")
-		_glyph(g, Rect2(18, 14, 50, 50))
-		draw_string(f, Vector2(0, 88), L.t(tx), HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, UI.PARCH)
+		_glyph(g, Rect2(17, 10, 46, 46))
+		draw_string(f, Vector2(0, 78), L.t(tx), HORIZONTAL_ALIGNMENT_CENTER, size.x, 17, UI.PARCH)
 		return
 	var team := DB.faction_color(sim.factions[r.side])
 	draw_rect(Rect2(6, 6, size.x - 12, 6), team)
-	_glyph(Glyph.for_unit(r.type), Rect2(20, 16, 46, 46))
+	_glyph(Glyph.for_unit(r.type), Rect2(18, 14, 44, 44))
 	# machines are counted by how much of them is still standing, men by heads
 	var men := "%d%%" % int(round(100.0 * clampf(r.mhp / maxf(1.0, r.mmax), 0.0, 1.0))) if r.machine != "" else str(int(round(r.alive * r.ratio)))
-	draw_string(f, Vector2(0, 80), men, HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, UI.PARCH)
+	draw_string(f, Vector2(0, 74), men, HORIZONTAL_ALIGNMENT_CENTER, size.x, 19, UI.PARCH)
+	# losses just now: the card flashes red
+	if r.alive < last_alive and sim.phase == "battle":
+		hit_t = Time.get_ticks_msec()
+	last_alive = r.alive
+	var since := Time.get_ticks_msec() - hit_t
+	if since < 500:
+		draw_style_box(UI.sb(Color(0, 0, 0, 0), UI.RED, 3, 4, 0), Rect2(Vector2.ZERO, size))
 	# morale
 	var m := clampf(r.morale / maxf(1.0, float(r.u["morale"]) + r.xp * 4), 0.0, 1.0)
 	var mc := UI.GREEN if r.mstate == Regiment.M.OK else (UI.BRASS if r.mstate == Regiment.M.SHAKEN else UI.RED)

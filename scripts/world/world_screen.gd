@@ -2364,104 +2364,272 @@ func _open_town(tid: int, tab := "menu") -> void:
 				v.add_child(UI.label(L.t("Siete sposato con %s.") % L.t(c.spouse), 19, Color(UI.PARCH, 0.85)))
 	v.add_child(UI.button(L.t("Indietro"), func(): _open_town(tid, "menu"), 0, 50))
 
-func _open_site(sid: int) -> void:
+const SITE_CREST := {"villaggio": "village", "monastero": "church", "locanda": "cup", "rovina": "ruin"}
+const SITE_KIND := {"villaggio": "Villaggio", "monastero": "Monastero", "locanda": "Locanda", "rovina": "Rovine"}
+
+## the 3D view of a minor place, kept while you move between its pages
+func _site_view(sid: int) -> void:
 	var st: Dictionary = c.sites[sid]
 	var kinds := {"villaggio": "village", "monastero": "abbey", "locanda": "inn", "rovina": "lair" if st.get("lair", false) else "ruin"}
 	_show_view("s%d%s" % [sid, kinds.get(st["kind"], "work")], {"kind": kinds.get(st["kind"], "work"), "work": st["kind"], "seed": sid * 17 + 3,
-		"hour": fmod(c.hours, 24.0), "weather": c.weather, "camp": true, "look": c.hero["look"], "panel": 660.0 / maxf(1.0, get_viewport_rect().size.x), "season": Cronache.season(c)})
-	var v := _modal(L.t(st["name"]), 640, true, true)
+		"hour": fmod(c.hours, 24.0), "weather": c.weather, "camp": true, "look": c.hero["look"], "panel": SIDE_W / maxf(1.0, get_viewport_rect().size.x), "season": Cronache.season(c)})
+
+## a row of state chips under the name of a place
+func _chips(v: VBoxContainer) -> HFlowContainer:
+	var chips := HFlowContainer.new()
+	chips.add_theme_constant_override("h_separation", 6)
+	chips.add_theme_constant_override("v_separation", 6)
+	v.add_child(chips)
+	return chips
+
+func _stat(glyph: String, name: String, value: String, col: Color) -> Control:
+	return UI.ichip(glyph, name + "  " + value, col, name)
+
+## a red count in the corner of an entry (favours waiting, say)
+func _badge(b: Control, n: int) -> void:
+	if n <= 0:
+		return
+	var bd := UI.chip(str(n), UI.RED, 12)
+	bd.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	bd.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	bd.offset_right = 2; bd.offset_top = -4
+	bd.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(bd)
+
+## the last entry added by `_entry`
+func _last_entry(v: VBoxContainer) -> Control:
+	var g: Node = v.get_child(v.get_child_count() - 1)
+	return g.get_child(g.get_child_count() - 1)
+
+## villages, monasteries, inns, ruins and places of work: the same frame as a town, the place in sight
+func _open_site(sid: int, tab := "menu") -> void:
+	var st: Dictionary = c.sites[sid]
+	_site_view(sid)
+	var kind: String = st["kind"]
+	var realm := ""
+	if kind == "villaggio":
+		Borghi.ensure_village(c, st)
+		realm = Borghi.village_realm(c, st)
+	elif not Commercio.is_work(st):
+		realm = Cronache.nearest_realm(c, st["x"], st["y"])
+	var own := realm == "player"
+	var sub := ""
+	var crest: String = SITE_CREST.get(kind, "tools")
+	if Commercio.is_work(st):
+		sub = L.t(Commercio.WORK[kind]["name"]) + "  ·  " + (L.t("vostro") if st.get("owner", "") == "player" else L.faction_name(Commercio.nearest_town(c, st["x"], st["y"])["f"]))
+		crest = "pick" if kind in ["miniera", "cava"] else "tools"
+	elif kind == "rovina" and st.get("lair", false):
+		sub = L.t("Covo di briganti")
+		crest = "skull"
+	else:
+		sub = L.t(SITE_KIND.get(kind, "")) + "  ·  " + (L.t("vostro") if own else L.faction_name(realm))
+	var col := UI.BRASS if own or realm == "" else DB.faction_color(realm)
+	if kind == "rovina":
+		col = UI.RED if st.get("lair", false) else UI.MUTED
+	var v := _side_modal(L.t(st["name"]), sub, crest, col)
+	if tab != "menu":
+		Pager.tag(v, tab)
 	if Commercio.is_work(st):
 		TradeUI.site(self, v, sid)
-		v.add_child(UI.button(L.t("Riparti"), _close))
+		_way_out(v, L.t("Riparti"), _leave_site)
+		_camp_note()
 		return
-	match st["kind"]:
+	match kind:
 		"villaggio":
-			Borghi.ensure_village(c, st)
-			var vf := Borghi.village_realm(c, st)
-			var tt: Dictionary = c.towns[int(st.get("town", 0))]
-			v.add_child(UI.label(L.t("Villaggio %s  ·  produce %s  ·  legato a %s (%s)") % [L.t(Borghi.hearth_label(st)), L.t(Borghi.GOOD_NAME[st["prod"]]).to_lower(), tt["name"], L.faction_name(vf) if vf != "player" else L.t("vostro")], 18, UI.MUTED))
-			if c.day() < int(st.get("looted", -99)):
-				v.add_child(UI.wrap(L.t("Il villaggio è stato razziato: case bruciate, nessuno ha nulla da vendere. Si riprenderà fra %d giorni.") % (int(st["looted"]) - c.day()), 19, UI.RED.lightened(0.3)))
-			else:
-				var pr := Borghi.village_price(c, st)
-				for q in [5, 15]:
-					var qq: int = q
-					_row(v, "bag", L.t("Compra %d %s") % [q, L.t(Borghi.GOOD_NAME[st["prod"]]).to_lower()], "%d" % (pr * q), func():
-						_say(Borghi.buy_produce(c, sid, qq))
-						_open_site(sid), c.gold >= pr * q, 110)
-				for q in [20, 50]:
-					var qq2: int = q
-					_row(v, "food", L.t("Compra %d viveri") % q, "%d" % int(q * 0.8), func():
-						if not Cronache.buy_food(c, qq2, 0.8):
-							_toast(L.t("Oro insufficiente."))
-						_open_site(sid), c.gold >= int(q * 0.8), 110)
-				v.add_child(UI.section(L.t("Gente del villaggio")))
-				_notables_page(v, "v%d" % sid, func(): _open_site(sid))
-				if vf != "player":
-					_row(v, "hold", L.t("Prendi le provviste con la forza (viveri e merce; i paesani non dimenticano)"), L.t("Prendi"), func():
-						_toast(L.t(Borghi.take_supplies(c, sid)))
-						_open_site(sid), true, 110)
-				if c.hostile_to_player(vf):
-					_row(v, "fire", L.t("Razzia e brucia il villaggio (oro, viveri, merce; il regno se ne ricorderà)"), L.t("Razzia"), func():
-						c.advance(10.0)
-						_toast(L.t(Borghi.loot(c, sid)))
-						_close(), true, 120)
+			_village(v, sid, tab)
 		"monastero":
-			v.add_child(UI.label(L.t("I monaci curano i feriti e pregano per le anime dei caduti."), 20))
-			var ready := c.day() - int(st["used"]) >= 7
-			_row(v, "people", L.t("Lascia i feriti ai monaci (mezza giornata): un quarto degli uomini persi torna nei ranghi") if ready else L.t("I monaci hanno già troppi feriti: torna fra qualche giorno."), L.t("Cura") if ready else "", func():
-				Cronache.monastery_heal(c, sid)
-				_toast(L.t("I feriti tornano nei ranghi."))
-				_open_site(sid), ready, 110)
-			_row(v, "crown", L.t("Fai un'offerta al monastero (fama)"), "100", func():
-				if c.gold >= 100:
-					c.gold -= 100
-					c.renown += 3
-					_toast(L.t("I monaci pregheranno per la compagnia."))
-				_open_site(sid), c.gold >= 100, 110)
+			_monastery(v, sid)
 		"locanda":
-			v.add_child(UI.label(L.t("Fumo, vino e voci da ogni angolo del crocevia."), 20))
-			var k := Cronache.companion(st["comp"])
-			if not k.is_empty():
-				v.add_child(UI.label(L.t(k["name"]), 24, UI.BRASS))
-				var q := UI.label("«" + L.t(k["join"]) + "»", 19, Color(UI.PARCH, 0.9))
-				q.autowrap_mode = TextServer.AUTOWRAP_WORD
-				v.add_child(q)
-				_row(v, "people", L.t(k["desc"]) + "  " + L.t("Paga: %d al giorno.") % int(k["wage"]), L.t("Ingaggia") + " %d" % int(k["cost"]), func():
-					_say(Cronache.hire(c, sid))
-					_open_site(sid), c.gold >= int(k["cost"]))
-			else:
-				v.add_child(UI.label(L.t("Nessuno cerca ingaggio, stasera."), 20))
-			# rumours
-			var tour := ""
-			for t in c.towns:
-				if int(t.get("tourney", 0)) >= c.day():
-					tour = t["name"]
-			if tour != "":
-				v.add_child(UI.label(L.t("Si dice che a %s ci sia un torneo.") % tour, 19, Color(UI.PARCH, 0.8)))
-			_row(v, "food", L.t("Offri da bere agli uomini (morale e fama)"), "40", func():
-				if c.gold >= 40:
-					c.gold -= 40
-					c.renown += 1
-					_toast(L.t("Gli uomini brindano al capitano."))
-				_open_site(sid), c.gold >= 40, 110)
+			_inn(v, sid, tab)
 		"rovina":
-			if st.get("lair", false):
-				v.add_child(UI.label(L.t("Un covo di briganti: da qui partono le bande che infestano le strade."), 20, UI.RED))
-			v.add_child(UI.label(L.t("Mura annerite, cunicoli, e forse qualcosa sepolto. O qualcuno in agguato."), 20))
-			if c.maps > 0:
-				v.add_child(UI.label(L.t("Avete una mappa: le probabilità sono migliori."), 18, UI.BRASS))
-			v.add_child(UI.primary(L.t("Esplora le rovine"), func():
-				var r := Cronache.explore(c, sid)
-				if r.has("fight"):
-					_close()
-					_on_encounter(int(r["fight"]))
-				elif r.has("empty"):
-					_toast(L.t("Le rovine sono già state frugate da poco."))
-				else:
-					_close()
-					_toast(Game.note_text(c.chron[-1]))))
-	v.add_child(UI.button(L.t("Riparti"), _close))
+			_ruin(v, sid)
+	if tab == "menu":
+		_way_out(v, L.t("Riparti"), _leave_site)
+	else:
+		_way_out(v, L.t("Indietro"), func(): _open_site(sid))
+	_camp_note()
+
+func _leave_site() -> void:
+	Game.save_campaign()
+	_close()
+
+func _village(v: VBoxContainer, sid: int, tab: String) -> void:
+	var st: Dictionary = c.sites[sid]
+	var vf := Borghi.village_realm(c, st)
+	var own := vf == "player"
+	var tid := int(st.get("town", 0))
+	var tt: Dictionary = c.towns[tid]
+	var good := L.t(Borghi.GOOD_NAME[st["prod"]]).to_lower()
+	var home := "v%d" % sid
+	var gone := Borghi.village_recovery(c, st)
+	var pr := Borghi.village_price(c, st)
+	if tab == "mercato":
+		var ch := _chips(v)
+		ch.add_child(UI.ichip("coin", str(c.gold), UI.BRASS, L.t("Oro")))
+		ch.add_child(UI.ichip("cart", L.t("Posto nei carri: %d") % Cronache.room_for(c, st["prod"]), UI.PARCH))
+		ch.add_child(UI.ichip("food", L.t("%d giorni") % (c.food / maxi(1, Cronache.food_per_day(c))), UI.PARCH))
+		v.add_child(UI.section(L.t("Mercato del villaggio")))
+		v.add_child(UI.wrap(L.t("I contadini vendono quello che producono a prezzo di campagna, e qualche sacco di viveri."), 16, UI.MUTED))
+		for q in [5, 15]:
+			var qq: int = q
+			_entry(v, "bag", L.t("Compra %d %s") % [q, good], L.t("%d fiorini") % (pr * q), func():
+				_say(Borghi.buy_produce(c, sid, qq))
+				_open_site(sid, "mercato"), gone == 0 and c.gold >= pr * q)
+		for q in [20, 50]:
+			var qq2: int = q
+			_entry(v, "food", L.t("Compra %d viveri") % q, L.t("%d fiorini") % int(q * 0.8), func():
+				if not Cronache.buy_food(c, qq2, 0.8):
+					_toast(L.t("Oro insufficiente."))
+				_open_site(sid, "mercato"), gone == 0 and c.gold >= int(q * 0.8))
+		return
+	if tab == "gente":
+		v.add_child(UI.section(L.t("Gente del villaggio")))
+		_notables_page(v, home, func(): _open_site(sid, "gente"))
+		return
+	# --- the state of the village
+	var ch := _chips(v)
+	ch.add_child(_stat("growth", L.t("Prosperità"), L.t(Borghi.hearth_label(st)), UI.BRASS))
+	ch.add_child(_stat("home", L.t("Fuochi"), str(int(st.get("hearth", 300))), UI.PARCH))
+	ch.add_child(_stat("wheat", L.t("Produce"), good, UI.PARCH))
+	ch.add_child(UI.ichip("cart", L.t("%d %s al giorno a %s") % [int(round(Borghi.village_output(st))), good, tt["name"]], UI.PARCH, L.t("Legato a %s") % tt["name"]))
+	if own:
+		ch.add_child(_stat("coin", L.t("Rendita"), "+%d" % int(Borghi.village_rent(st)), UI.BRASS))
+	elif vf != "":
+		var rel := int(c.rep.get(vf, 0))
+		ch.add_child(_stat("seal", L.t("Stima"), ("+" if rel > 0 else "") + str(rel), UI.GREEN if rel >= 0 else UI.RED))
+	var ready := Borghi.recruits_ready(c, home)
+	ch.add_child(_stat("people", L.t("Reclute"), str(ready), UI.GREEN if ready > 0 else UI.MUTED))
+	if gone > 0:
+		ch.add_child(UI.ichip("fire", L.t("Razziato: %d giorni") % gone, UI.RED))
+	elif c.day() - int(st.get("used", -99)) < 8:
+		ch.add_child(UI.ichip("fire", L.t("Saccheggiato da poco"), UI.RED))
+	if vf != "" and not own and Regno.wanted(c, vf):
+		ch.add_child(_stat("skull", L.t("Taglia"), str(Regno.bounty(c, vf)), UI.RED))
+	if c.hostile_to_player(vf):
+		ch.add_child(UI.ichip("swords", L.t("Nemici"), UI.RED))
+	if gone > 0:
+		v.add_child(UI.wrap(L.t("Il villaggio è stato razziato: case bruciate, nessuno ha nulla da vendere. Si riprenderà fra %d giorni.") % gone, 17, UI.RED.lightened(0.3)))
+	# --- what you can do
+	var nots := Borghi.notables_at(c, home)
+	var favs := nots.filter(func(n): return not (n["issue"] as Dictionary).is_empty()).size()
+	_entry(v, "stall", L.t("Mercato del villaggio"), L.t("Niente da vendere") if gone > 0 else L.t("%s a %d, viveri") % [L.t(Borghi.GOOD_NAME[st["prod"]]), pr], func(): _open_site(sid, "mercato"), gone == 0)
+	_entry(v, "people", L.t("Gente del villaggio"), L.t("Reclute e favori (%d)") % favs if favs > 0 else L.t("Reclute e favori"), func(): _open_site(sid, "gente"), gone == 0)
+	_badge(_last_entry(v), favs)
+	if gone == 0 and not own:
+		_entry(v, "hold", L.t("Prendi con la forza"), L.t("Viveri, merce e rancore"), func():
+			_toast(L.t(Borghi.take_supplies(c, sid)))
+			_open_site(sid))
+	if gone == 0 and c.hostile_to_player(vf):
+		_entry(v, "fire", L.t("Razzia"), L.t("Oro, bottino e odio"), func():
+			c.advance(10.0)
+			_toast(L.t(Borghi.loot(c, sid)))
+			_close())
+
+func _monastery(v: VBoxContainer, sid: int) -> void:
+	var st: Dictionary = c.sites[sid]
+	var wait := 7 - (c.day() - int(st["used"]))
+	var ready := wait <= 0
+	var hurt := 0
+	var back := 0          # what Cronache.monastery_heal gives back: a quarter of each platoon's missing men
+	for r in c.me()["regs"]:
+		var miss := maxi(0, int(DB.unit(r["type"])["men"]) - int(r["men"]))
+		hurt += miss
+		back += int(miss * 0.25 + 0.5)
+	var ch := _chips(v)
+	ch.add_child(UI.ichip("check" if ready else "hourglass", L.t("Monaci pronti a curare") if ready else L.t("Monaci occupati: %d giorni") % wait, UI.GREEN if ready else UI.RED))
+	ch.add_child(_stat("people", L.t("Feriti"), str(hurt), UI.PARCH if hurt > 0 else UI.MUTED))
+	ch.add_child(_stat("star", L.t("Fama"), str(c.renown), UI.BRASS))
+	v.add_child(UI.wrap(L.t("I monaci curano i feriti e pregano per le anime dei caduti."), 17, UI.MUTED))
+	_entry(v, "people", L.t("Cura i feriti"), L.t("Mezza giornata: +%d uomini") % back if ready else L.t("Torna fra %d giorni") % wait, func():
+		Cronache.monastery_heal(c, sid)
+		_toast(L.t("I feriti tornano nei ranghi."))
+		_open_site(sid), ready)
+	_entry(v, "crown", L.t("Offerta"), L.t("100 fiorini  ·  fama"), func():
+		if c.gold >= 100:
+			c.gold -= 100
+			c.renown += 3
+			_toast(L.t("I monaci pregheranno per la compagnia."))
+		_open_site(sid), c.gold >= 100)
+
+func _inn(v: VBoxContainer, sid: int, tab: String) -> void:
+	var st: Dictionary = c.sites[sid]
+	var k := Cronache.companion(st["comp"])
+	if tab == "compagno" and not k.is_empty():
+		var card := UI.card(12, Color(0, 0, 0, 0.25))
+		v.add_child(card)
+		var h := UI.hbox(12)
+		card.add_child(h)
+		var tr := TextureRect.new()
+		tr.texture = Portraits.companion(str(k["id"]), 96)
+		tr.custom_minimum_size = Vector2(96, 96)
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		h.add_child(tr)
+		var cv := UI.vbox(4)
+		cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(cv)
+		cv.add_child(UI.title(L.t(k["name"]), 22, UI.BRASS))
+		cv.add_child(UI.wrap("«" + L.t(k["join"]) + "»", 16, UI.PARCH))
+		v.add_child(UI.wrap(L.t(k["desc"]), 16, UI.MUTED))
+		var ch := _chips(v)
+		ch.add_child(UI.ichip("coin", L.t("Ingaggio: %d") % int(k["cost"]), UI.BRASS))
+		ch.add_child(UI.ichip("hourglass", L.t("Paga: %d al giorno.") % int(k["wage"]), UI.PARCH))
+		_entry(v, "person", L.t("Ingaggia"), L.t("%d fiorini") % int(k["cost"]), func():
+			_say(Cronache.hire(c, sid))
+			_open_site(sid), c.gold >= int(k["cost"]))
+		return
+	var tour := ""
+	for t in c.towns:
+		if int(t.get("tourney", 0)) >= c.day():
+			tour = t["name"]
+	var ch := _chips(v)
+	ch.add_child(UI.ichip("person", L.t(k["name"]) if not k.is_empty() else L.t("Nessuno cerca ingaggio"), UI.GREEN if not k.is_empty() else UI.MUTED))
+	ch.add_child(_stat("star", L.t("Fama"), str(c.renown), UI.BRASS))
+	if tour != "":
+		ch.add_child(UI.ichip("shield", L.t("Torneo") + "  " + tour, UI.BRASS))
+	v.add_child(UI.wrap(L.t("Fumo, vino e voci da ogni angolo del crocevia."), 17, UI.MUTED))
+	if tour != "":
+		v.add_child(UI.wrap(L.t("Si dice che a %s ci sia un torneo.") % tour, 16, Color(UI.PARCH, 0.8)))
+	if not k.is_empty():
+		_entry(v, "person", L.t(k["name"]), L.t("Cerca ingaggio: %d fiorini") % int(k["cost"]), func(): _open_site(sid, "compagno"))
+		_badge(_last_entry(v), 1)
+	else:
+		_entry(v, "person", L.t("Nessuno cerca ingaggio"), L.t("Torna un'altra sera"), func(): pass, false)
+	_entry(v, "cup", L.t("Offri da bere"), L.t("40 fiorini  ·  fama"), func():
+		if c.gold >= 40:
+			c.gold -= 40
+			c.renown += 1
+			_toast(L.t("Gli uomini brindano al capitano."))
+		_open_site(sid), c.gold >= 40)
+
+func _ruin(v: VBoxContainer, sid: int) -> void:
+	var st: Dictionary = c.sites[sid]
+	var lair: bool = st.get("lair", false)
+	var wait := 20 - (c.day() - int(st["used"]))
+	var ch := _chips(v)
+	if lair:
+		ch.add_child(UI.ichip("skull", L.t("Covo di briganti"), UI.RED))
+	elif wait > 0:
+		ch.add_child(UI.ichip("hourglass", L.t("Frugate da poco: %d giorni") % wait, UI.RED))
+	else:
+		ch.add_child(UI.ichip("chest", L.t("Da esplorare"), UI.GREEN))
+	ch.add_child(_stat("map", L.t("Mappe"), str(c.maps), UI.BRASS if c.maps > 0 else UI.MUTED))
+	ch.add_child(_stat("men", L.t("Uomini"), str(Truppe.men(c)), UI.PARCH))
+	if lair:
+		v.add_child(UI.wrap(L.t("Un covo di briganti: da qui partono le bande che infestano le strade."), 17, UI.RED.lightened(0.3)))
+	v.add_child(UI.wrap(L.t("Mura annerite, cunicoli, e forse qualcosa sepolto. O qualcuno in agguato."), 17, UI.MUTED))
+	if c.maps > 0:
+		v.add_child(UI.wrap(L.t("Avete una mappa: le probabilità sono migliori."), 16, UI.BRASS))
+	var go := UI.primary(L.t("Esplora le rovine"), func():
+		var r := Cronache.explore(c, sid)
+		if r.has("fight"):
+			_close()
+			_on_encounter(int(r["fight"]))
+		elif r.has("empty"):
+			_toast(L.t("Le rovine sono già state frugate da poco."))
+		else:
+			_close()
+			_toast(Game.note_text(c.chron[-1])), 0, 56)
+	v.add_child(UI.with_icon(go, "skull" if lair else "torch", 30))
 
 func _on_road_event(ev: int) -> void:
 	var e: Dictionary = Cronache.EVENTS[ev]

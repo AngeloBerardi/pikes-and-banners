@@ -8,6 +8,7 @@
 | `godot --headless --path . --import` | prima volta dopo il clone (registra le `class_name`) |
 | `godot --headless --path . --script res://tests/test_runner.gd` | test dei motori (battaglia, IA, scala): **prima di ogni commit** |
 | `godot --headless --path . -- --smoke` | passa per ogni schermata; deve stampare `smoke: done` senza `SCRIPT ERROR` |
+| `godot --headless --path . -- --playtest [=battle\|campaign] [--runs=N] [--seed=S]` | **prova rapida senza grafica** (`scripts/tools/playtest.gd`): un giocatore finto gioca battaglie vere dalla schermata di battaglia (schieramento, ordini, abilità, capitano) e un pezzo di campagna (città, luoghi, libri, giorni di marcia, scontri) a molte volte la velocità; stampa durata, ordini, perdite, colle, momenti. Circa 15 s per quattro battaglie. Non tocca il salvataggio (`Game.no_save`). Da usare al posto degli scatti per provare il ritmo e la giocabilità |
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --shots=/tmp/shots` | screenshot di menu, schieramento, battaglia, mappa, città (solo a fine lavoro); stampa triangoli e chiamate di disegno |
 | `xvfb-run godot --path . --rendering-driver opengl3 -- --beauty=/tmp/b [--only=menu,battle,map,extra,census,split]` | scatti rapidi e mirati delle scene 3D (ore, meteo, assedio) e conto dei triangoli (`scripts/tools/beauty.gd`); `--quality=0..2` sceglie il livello da misurare |
 | `... -- --beauty=/tmp/z --only=zoom` (o `zoom,places`, `costs`, `pace`) | la mappa a ogni distanza (colonne, campo, città, villaggio, monti), cosa pesa ogni parte, il passo del tempo (anche headless). Con il rendering software servono molti minuti: lanciarlo in sottofondo |
@@ -78,6 +79,8 @@ L'APK lo compila GitHub Actions (`.github/workflows/build.yml`, immagine `barich
 | Guida in gioco: lezioni di battaglia e di duello, giro della mappa | `scripts/ui/guide.gd` (`Guide`), `scripts/battle/lessons.gd` (`Lessons`) |
 | Schermata di attesa (bussola e tappe) e immagine d'avvio; il passaggio di schermata la mostra da sé (`Game.goto`), non negli strumenti | `scripts/ui/loading.gd` (`Loading`), `tools/make_boot.gd` → `assets/art/boot.png` |
 | Suoni e musica | `scripts/core/sfx.gd` (effetti); musica in `scripts/core/score.gd` (`Score`, sintesi nota per nota, resa in un thread) |
+| Interfaccia di battaglia: una sola fila di carte (Tutti + reparti; doppio tocco = tutti quelli dello stesso genere), sopra una sola barra di ordini (Carica, Tieni, Formazione, Arretra, Altro + abilità e ordini d'assedio, `CommandBar` è figlia di `QuickBar`), capitano in basso a destra; nastro dei grandi momenti con rallentatore (`MomentBanner`, `_moment`, `Settings.drama`) | `scripts/battle/battle_screen.gd` (`_build_hud`, `_on_event`), `moment_banner.gd`, `quick_bar.gd`, `command_bar.gd` |
+| Ritmo e colle: zone di schieramento a ~90 m, marcia svelta lontano dal nemico (`Regiment.far`, `FAR_PACE`), il colle al centro (`obj`, `obj_hold`, evento `objective`; l'IA manda un reparto a prenderlo, `AiGeneral.hill_guard`), evento `flank` | `scripts/sim/battle_sim.gd`, `ai_general.gd` |
 | Comandi comodi di battaglia (barra rapida, scheda reparto, schieramenti pronti) | `scripts/battle/quick_bar.gd`, `reg_info.gd`, `deploy_panel.gd`; schieramenti in `BattleSim.preset_deploy`; schema mouse/tocco in `battle_screen.gd` (`_on_field_input`, `_key`) |
 
 ## Regole (vincolanti)
@@ -93,5 +96,6 @@ Rami `feat/…`, `fix/…`, `art/…`; commit brevi in italiano all'imperativo; 
 
 ## Risparmio di token
 - `grep -n` e lettura a pezzi; i file grandi sono `battle_sim.gd`, `battle_screen.gd`, `world_screen.gd`, `campaign.gd`.
-- Test mirati: il runner è unico e rapido (~1 min). Screenshot solo a fine lavoro.
+- Test mirati: il runner è unico e rapido (~1 min). Per provare come si gioca usare `--playtest` (secondi, senza grafica), non gli scatti. Screenshot solo a fine lavoro e solo delle schermate toccate (`--ui --only=…`, `--hud`).
+- I diagnostici di battaglia (file scritto a ogni fotogramma) sono spenti: si accendono da soli dopo un crash o con `Settings.diagnostics`.
 - Skill Godot in `.claude/skills/` (licenza Apache 2.0, vedi i file NOTICE lì): caricale solo se servono.

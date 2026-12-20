@@ -46,6 +46,7 @@ func _ready() -> void:
 	v.add_child(lh)
 	v.add_child(UI.wrap(L.t("Con la pressione lunga un dito sul vuoto sposta la visuale anche con reparti scelti: per disegnare la linea tieni premuto un attimo, poi trascina."), 16, UI.MUTED))
 	_toggle(L.t("Rallenta il tempo mentre dai ordini"), Settings.slow_orders, func(x): Settings.slow_orders = x)
+	_toggle(L.t("Rallentatore nei grandi momenti della battaglia"), Settings.drama, func(x): Settings.drama = x)
 	if OS.has_feature("web") or not OS.has_feature("mobile"):
 		v.add_child(UI.button(L.t("Schermo intero"), func():
 			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN

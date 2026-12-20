@@ -248,7 +248,7 @@ static func new_day(c: Campaign) -> void:
 		if besieged.has(tid):
 			continue
 		var t: Dictionary = c.towns[tid]
-		var amount := float(s["hearth"]) / 160.0
+		var amount := village_output(s)
 		t["stock"][s["prod"]] = float(t["stock"].get(s["prod"], 0.0)) + amount
 		if GOODS[s["prod"]].get("food", false):
 			food_in[tid] = float(food_in.get(tid, 0.0)) + amount * 1.3
@@ -536,7 +536,7 @@ static func rent(c: Campaign, t: Dictionary) -> int:
 	# villages bound to the fief pay their share
 	for s in c.sites:
 		if s["kind"] == "villaggio" and int(s.get("town", -1)) == int(t["id"]) and c.day() >= int(s.get("looted", -99)):
-			r += float(s.get("hearth", 300)) / 60.0
+			r += village_rent(s)
 	var f := Politica.my_realm(c)
 	for pk in [["mercato", 1.15], ["borghi", 0.95], ["magistrati", 0.95], ["cantoni", 0.9], ["commons", 0.95], ["liberta", 0.95]]:
 		if Politica.has(c, f, pk[0]):
@@ -568,6 +568,28 @@ static func why_loyalty(c: Campaign, t: Dictionary) -> String:
 static func village_realm(c: Campaign, s: Dictionary) -> String:
 	var tid := int(s.get("town", -1))
 	return str(c.towns[tid]["f"]) if tid >= 0 else ""
+
+## what a village sends to its town each day (when not raided nor cut off by a siege)
+static func village_output(s: Dictionary) -> float:
+	return float(s.get("hearth", 300)) / 160.0
+
+## its share of the rent of the fief it is bound to
+static func village_rent(s: Dictionary) -> float:
+	return float(s.get("hearth", 300)) / 60.0
+
+## days until a raided village has something again (0 = not raided)
+static func village_recovery(c: Campaign, s: Dictionary) -> int:
+	return maxi(0, int(s.get("looted", -99)) - c.day())
+
+## recruits the notables of a place would give you right now (open slots with men in them)
+static func recruits_ready(c: Campaign, home: String) -> int:
+	var n := 0
+	for nb in notables_at(c, home):
+		var open := open_slots(c, nb)
+		for k in open:
+			if not (nb["slots"][k] as Dictionary).is_empty():
+				n += 1
+	return n
 
 static func village_price(c: Campaign, s: Dictionary) -> int:
 	return maxi(2, int(float(GOODS[s["prod"]]["base"]) * 0.75 * (1.0 - Eroe.fx(c, "price"))))
