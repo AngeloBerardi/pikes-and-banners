@@ -55,10 +55,26 @@ void fragment() {
 			c *= mix(1.0, shade * (0.88 + 0.2 * tile), near);
 			c = mix(c, vec3(0.32, 0.36, 0.2), smoothstep(0.62, 0.8, vnoise(uv * 0.9)) * 0.35 * near);
 		} else if (k == 3 || k == 9) {
-			// plaster: stains, a darker plinth, and rows of windows with shutters and sills
-			c *= 0.92 + 0.12 * vnoise(uv * 1.6) - 0.06 * smoothstep(0.5, 0.0, uv.y);
+			// limewash: a few broad tones, rain stains running down from the eaves, damp rising
+			// from the ground, a darker plinth, and rows of windows with shutters and sills
+			c *= 0.95 + 0.08 * smoothstep(0.35, 0.65, vnoise(uv * 0.9));
+			float streak = smoothstep(0.58, 0.72, vnoise(vec2(uv.x * 2.2, uv.y * 0.18 + 3.0)));
+			float from_top = smoothstep(face.w - 2.4, face.w - 0.1, uv.y);
+			c = mix(c, c * vec3(0.8, 0.78, 0.72), streak * from_top * 0.7 * near);
+			float damp = smoothstep(0.95 + 0.5 * vnoise(vec2(uv.x * 0.8, 1.7)), 0.35, uv.y);
+			c = mix(c, c * vec3(0.78, 0.8, 0.7), damp * 0.6 * near);
 			c = mix(c, c * vec3(0.7, 0.68, 0.64), step(uv.y, 0.32) * near);
-			if (k == 3) {
+			// a door in the middle of the wide walls of most houses
+			float door_on = step(2.4, face.z) * step(0.35, n_hash(face.zw + 0.7)) * step(1.9, face.w);
+			float dx = abs(uv.x - face.z * 0.5);
+			float door = door_on * step(dx, 0.42) * step(uv.y, 1.72);
+			if (door > 0.5 && near > 0.01) {
+				float frame = step(0.36, dx) + step(1.64, uv.y);
+				vec3 wood = vec3(0.36, 0.23, 0.14) * (0.86 + 0.2 * n_hash(vec2(floor(uv.x / 0.21), 3.0)));
+				wood *= 1.0 - line(fract(uv.x / 0.21), 0.08) * 0.35;
+				c = mix(wood, vec3(0.62, 0.58, 0.52), frame);
+			}
+			if (k == 3 && door < 0.5) {
 				float sp = 0.95;
 				float n = max(1.0, floor((face.z - 0.3) / sp));
 				float x0 = (face.z - n * sp) * 0.5;

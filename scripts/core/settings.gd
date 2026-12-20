@@ -7,7 +7,8 @@ const PATH := "user://settings.cfg"
 const L_CODES := ["it", "en", "es", "fr", "de", "pt"]  # come L.NAMES, che si carica dopo
 var max_per_side := 400      # figures per side on the field (each figure may stand for more men)
 var pixel_scale := 2         # size of the pixels of the optional pixel finish (1 = fine, 4 = chunky)
-var outline := false
+var outline := true         # ink line around the figures (people and animals; scenery is never inked)
+var paint := true           # the paint finish: the frame rounded into brush strokes (shaders/grade.gdshader)
 var pixel_art := false      # optional pixel finish over the open-air look (PixelArt)
 var shadows := true
 var lang := "it"
@@ -277,9 +278,15 @@ func load_cfg() -> void:
 		# the open-air look: full resolution, no pixel finish, shadows from medium quality up
 		c.set_value("video", "pixel_art", false)
 		c.set_value("video", "shadows", quality >= 1)
+	if ver < 6:
+		# the painted look: figures inked, the frame finished with brush strokes
+		c.set_value("video", "outline", true)
+		c.set_value("video", "paint", true)
+		c.set_value("video", "pixel_art", false)
 	max_per_side = int(c.get_value("game", "max_per_side", max_per_side))
 	pixel_scale = int(c.get_value("video", "pixel_scale", pixel_scale))
 	outline = bool(c.get_value("video", "outline", outline))
+	paint = bool(c.get_value("video", "paint", paint))
 	pixel_art = bool(c.get_value("video", "pixel_art", pixel_art))
 	shadows = bool(c.get_value("video", "shadows", shadows))
 	lang = str(c.get_value("game", "lang", lang))
@@ -301,12 +308,13 @@ func load_cfg() -> void:
 
 func save_cfg() -> void:
 	var c := ConfigFile.new()
-	c.set_value("game", "version", 5)
+	c.set_value("game", "version", 6)
 	c.set_value("video", "quality", quality)
 	c.set_value("run", "in_battle", in_battle)
 	c.set_value("game", "max_per_side", max_per_side)
 	c.set_value("video", "pixel_scale", pixel_scale)
 	c.set_value("video", "outline", outline)
+	c.set_value("video", "paint", paint)
 	c.set_value("video", "pixel_art", pixel_art)
 	c.set_value("video", "shadows", shadows)
 	c.set_value("game", "lang", lang)

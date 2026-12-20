@@ -1,11 +1,12 @@
 shader_type spatial;
 render_mode ambient_light_disabled, specular_disabled;
 #define AIR_RIM 0.0
-#define AIR_EDGE 0.3
+#define AIR_EDGE 0.1
 #define AIR_SOFT 0.16
 #include "res://shaders/air.gdshaderinc"
 #include "res://shaders/meadow.gdshaderinc"
-// Battlefield ground, painted in broad soft strokes: the meadow colours shared with the grass blades,
+// Battlefield ground, painted as a background: flat clean colour in slow tones, thin brush strokes
+// that follow the slope, no fine pattern far away; the meadow colours shared with the grass blades,
 // warm bare earth, a mossy forest floor, layered cliffs on the steep banks, snow, cultivated plots,
 // town streets and the deployment zone. Vertex colour: r = woods, g = height (0..1), b = outside field.
 uniform vec4 zone = vec4(0.0);          // x0, z0, x1, z1 (world)
@@ -34,17 +35,26 @@ void fragment() {
 	vec4 fine = texture(noise_tex, p * 0.031);
 	vec4 mid = texture(noise_tex, p * 0.0093 + vec2(0.2, 0.6));
 	vec3 c = meadow_col(p);
-	// brush strokes of lighter and darker grass
-	float stroke = texture(noise_tex, vec2(p.x * 0.045 + p.y * 0.012, p.y * 0.11)).g;
-	c *= 0.9 + 0.2 * stroke;
-	c *= 0.94 + 0.12 * texture(noise_tex, p * 0.17).b;
+	// far ground keeps only its broad, slow tones: no fine pattern to shimmer
+	float near = 1.0 - smoothstep(38.0, 120.0, length(wpos - CAMERA_POSITION_WORLD));
+	// thin brush strokes of lighter and darker grass that run down the slope of each hill
+	// (across the wind on the flat), as a painter lays them on a background
+	vec2 down = wnrm.xz;
+	float steep = length(down);
+	vec2 sdir = normalize(mix(vec2(0.86, 0.51), down / max(steep, 0.0001), smoothstep(0.03, 0.14, steep)));
+	vec2 q = vec2(dot(p, sdir), dot(p, vec2(-sdir.y, sdir.x)));
+	float stroke = texture(noise_tex, vec2(q.x * 0.032, q.y * 0.36)).g;
+	float stroke2 = texture(noise_tex, vec2(q.x * 0.06 + 0.37, q.y * 0.8 + 0.11)).b;
+	float paint = smoothstep(0.6, 0.66, stroke) * 0.11 - smoothstep(0.36, 0.3, stroke) * 0.09
+		+ (smoothstep(0.64, 0.7, stroke2) * 0.06 - smoothstep(0.3, 0.24, stroke2) * 0.05) * near;
+	c *= 1.0 + paint * (0.45 + 0.55 * near);
 	// higher ground catches a paler light
-	c *= 0.9 + 0.2 * COLOR.g;
+	c *= 0.92 + 0.16 * COLOR.g;
 	// warm bare earth in worn patches, with pebbles
 	float bare = mid.r * 0.8 + fine.g * 0.2;
 	float earth_k = smoothstep(0.72, 0.80, bare) * (1.0 - snow);
-	vec3 e = earth * (0.88 + 0.24 * fine.r);
-	e = mix(e, rock, step(fine.a, 0.16) * step(0.6, fine.b) * detail);
+	vec3 e = earth * (0.92 + 0.16 * fine.r * near);
+	e = mix(e, rock, step(fine.a, 0.16) * step(0.6, fine.b) * detail * near);
 	c = mix(c, mix(c, e, 0.4), smoothstep(0.66, 0.74, bare) * (1.0 - snow));
 	c = mix(c, e, earth_k);
 	// forest floor: deep moss with fallen leaves
@@ -56,6 +66,10 @@ void fragment() {
 	vec3 r = rock * (0.78 + 0.42 * smoothstep(0.35, 0.65, layers));
 	float cliff = smoothstep(0.17, 0.25, slope + (fine.r - 0.5) * 0.12);
 	c = mix(c, r, cliff);
+	// the banks of rock are cut into flat facets, each in one tone of the light
+	vec3 facet = normalize(cross(dFdx(wpos), dFdy(wpos)));
+	facet *= sign(dot(facet, wnrm) + 0.0001);
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix(wnrm, facet, cliff * 0.85)), 0.0)).xyz);
 	// cultivated plots
 	for (int i = 0; i < 4; i++) {
 		if (plot_info[i].z < 0.5) { continue; }
@@ -85,7 +99,7 @@ void fragment() {
 	}
 	// snow lies on the flats and thins on the slopes
 	float sn = snow * smoothstep(0.3, 0.12, slope) * (0.78 + 0.22 * fine.r);
-	c = mix(c, lin(vec3(0.93, 0.95, 0.99)) * (0.9 + 0.1 * stroke), clamp(sn, 0.0, 1.0));
+	c = mix(c, lin(vec3(0.93, 0.95, 0.99)) * (0.92 + 0.08 * stroke), clamp(sn, 0.0, 1.0));
 	// inside the walls: packed earth and cobbles
 	if ((wpos.z - town_z) * town_dir < 0.0) {
 		vec4 cb = texture(noise_tex, p * 0.07);

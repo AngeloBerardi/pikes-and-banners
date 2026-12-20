@@ -2303,4 +2303,11 @@ const T := {
 	"Con la pressione lunga un dito sul vuoto sposta la visuale anche con reparti scelti: per disegnare la linea tieni premuto un attimo, poi trascina.": "With the long press, one finger on empty ground moves the view even with units chosen: to draw the line, hold for a moment and then drag.",
 	"Rallenta il tempo mentre dai ordini": "Slow time while you give orders",
 	"Schermo intero": "Full screen",
+	"T: ora del giorno (mezzogiorno, pomeriggio, ora d'oro, tramonto). P: finitura dipinta": "T: time of day (noon, afternoon, golden hour, sunset). P: painted finish",
+	"Mezzogiorno": "Noon",
+	"Pomeriggio": "Afternoon",
+	"Ora d'oro": "Golden hour",
+	"Tramonto": "Sunset",
+	"Finitura dipinta: sì": "Painted finish: on",
+	"Finitura dipinta: no": "Painted finish: off",
 }

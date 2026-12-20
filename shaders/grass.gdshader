@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, ambient_light_disabled, specular_disabled;
 #define AIR_RIM 0.0
-#define AIR_EDGE 0.3
+#define AIR_EDGE 0.1
 #define AIR_SOFT 0.16
 #include "res://shaders/air.gdshaderinc"
 #include "res://shaders/meadow.gdshaderinc"
@@ -82,8 +82,11 @@ void vertex() {
 	VERTEX = vec3(wp.x, ht.r, wp.y) + local;
 	NORMAL = vec3(0.0, 1.0, 0.0);
 	vec3 base = meadow_col(wp);
-	// the same strokes as on the ground
-	base *= 0.9 + 0.2 * textureLod(noise_tex, vec2(wp.x * 0.045 + wp.y * 0.012, wp.y * 0.11), 0.0).g;
+	// the same brush strokes as on the flat ground, so blades and ground are one painted surface
+	vec2 sdir = vec2(0.86, 0.51);
+	vec2 sq = vec2(dot(wp, sdir), dot(wp, vec2(-sdir.y, sdir.x)));
+	float stroke = textureLod(noise_tex, vec2(sq.x * 0.032, sq.y * 0.36), 0.0).g;
+	base *= 1.0 + smoothstep(0.6, 0.66, stroke) * 0.11 - smoothstep(0.36, 0.3, stroke) * 0.09;
 	if (land > 0.5) {
 		// the very recipe of land.gdshader, so blades and ground melt into one another
 		base = mix(grass_a, grass_b, smoothstep(0.34, 0.66, fbm3(wp * 0.018)));
@@ -103,8 +106,9 @@ void vertex() {
 		base = mix(base, mix(vec3(0.045, 0.15, 0.075), vec3(0.14, 0.24, 0.09), smoothstep(0.35, 0.65, macro)) * shade, bor * 0.85);
 		base = mix(base, mix(vec3(0.24, 0.23, 0.13), vec3(0.36, 0.31, 0.22), smoothstep(0.35, 0.65, dn)), tun * 0.93);
 	}
-	vec3 tipc = base * vec3(1.45, 1.32, 1.0) + vec3(0.025, 0.03, 0.0);
-	col = mix(base * 0.84, mix(base * 1.08, tipc, gust * 0.75 + 0.25), tip);
+	// tips a little lighter and warmer, brighter where a gust turns them to the sun
+	vec3 tipc = base * vec3(1.26, 1.24, 1.02) + vec3(0.015, 0.02, 0.0);
+	col = mix(base * 0.88, mix(base * 1.04, tipc, gust * 0.7 + 0.2), tip);
 	if (is_flower > 0.5 && UV.x > 0.5) {
 		float pick = textureLod(noise_tex, wp * 0.004 + vec2(0.13, 0.77), 0.0).g;
 		col = pick < 0.35 ? vec3(0.9, 0.9, 0.82) : (pick < 0.55 ? vec3(0.95, 0.68, 0.05) : (pick < 0.75 ? vec3(0.28, 0.32, 0.9) : vec3(0.85, 0.07, 0.05)));

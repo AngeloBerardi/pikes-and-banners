@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled, ambient_light_disabled, specular_disabled;
-#define AIR_EDGE 0.12
-#define AIR_SOFT 0.08
-#define AIR_RIM 0.75
+#define AIR_EDGE 0.06
+#define AIR_SOFT 0.06
+#define AIR_RIM 0.6
 #include "res://shaders/air.gdshaderinc"
 // A single person seen from close (the duel, the crowd): the same colours as the soldiers on the
 // field, chosen by uniforms instead of by instance.

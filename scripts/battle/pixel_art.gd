@@ -1,6 +1,6 @@
 class_name PixelArt
 extends RefCounted
-## The finish of the 3D views. By default a soft grade (shaders/grade.gdshader). Settings.pixel_art
+## The finish of the 3D views. By default a soft grade with the paint finish (shaders/grade.gdshader). Settings.pixel_art
 ## brings back the optional pixel finish: big pixels, crisp edges (shaders/pixel_post.gdshader) and a
 ## camera that moves by whole pixels, with the leftover fraction slid on screen.
 
@@ -106,11 +106,8 @@ static func apply(svc: SubViewportContainer) -> void:
 	RenderingServer.global_shader_parameter_set("sight", Vector4.ZERO)
 	var m := ShaderMaterial.new()
 	if not Settings.pixel_art:
-		if Settings.quality == 0:
-			svc.material = null
-			return
-		m.shader = preload("res://shaders/grade.gdshader")
-		svc.material = m
+		var grade := finish_material()
+		svc.material = grade
 		svc.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		return
 	m.shader = preload("res://shaders/pixel_post.gdshader")
@@ -128,6 +125,26 @@ static func apply(svc: SubViewportContainer) -> void:
 	svc.offset_left = -mg; svc.offset_top = -mg
 	svc.offset_right = mg; svc.offset_bottom = mg
 	svc.set_meta("px_base", Vector2(-mg, -mg))
+
+## the grade of the open-air look, with the paint finish when it is on (null: nothing to do).
+## The paint pass is light on medium and low quality (nine taps), full on high (twenty-five).
+static func finish_material() -> ShaderMaterial:
+	if Settings.quality == 0 and not Settings.paint:
+		return null
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/grade.gdshader")
+	m.set_shader_parameter("paint", (2 if Settings.quality >= 2 else 1) if Settings.paint else 0)
+	if Settings.quality == 0:
+		m.set_shader_parameter("bloom", 0.0)
+	return m
+
+## P on a keyboard: the paint finish on and off, at once, on a view already built
+static func toggle_paint(svc: SubViewportContainer) -> void:
+	Settings.paint = not Settings.paint
+	Settings.save_cfg()
+	if Settings.pixel_art or svc == null:
+		return
+	svc.material = finish_material()
 
 ## the size of the 3D picture: full resolution, or big pixels with the optional pixel finish
 static func shrink(extra := 0) -> int:

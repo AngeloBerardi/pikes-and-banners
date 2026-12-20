@@ -23,7 +23,8 @@ La Compagnia di ventura della Taverna (web, three.js r128, ogni soldato un agent
 Misurato dai test: a truppe pari il Veterano batte la Recluta in 5 casi su 6 o più.
 
 ## Resa
-- Mondo dipinto all'aria aperta, a piena risoluzione: una sola luce per tutto (`air.gdshaderinc`), a due toni morbidi, con cielo, nuvole, monti lontani e foschia che cambiano con l'ora e il tempo. La pixel art resta come finitura facoltativa.
+- Mondo dipinto all'aria aperta, a piena risoluzione: una sola luce per tutto (`air.gdshaderinc`), con cielo, nuvole, monti lontani e foschia che cambiano con l'ora e il tempo. La pixel art resta come finitura facoltativa.
+- Dicembre 2026: la valle dipinta. Il riferimento è un fondale d'animazione dipinto a mano: colore piatto e pulito, pochi toni (luce e ombra di ogni colore con uno scalino corto), pennellate sottili che seguono il pendio, roccia a facce, nuvole dalla pancia calda, e figure a colore piatto con un filo d'inchiostro. Sopra, un passaggio pittorico (Kuwahara) che non tocca i plotoni né l'inchiostro, perché le truppe devono restare leggibili. Solo le figure hanno il contorno: il paesaggio resta pittura.
 - La scena non deve mai nascondere il gioco: gli alberi spariscono sopra i plotoni, sulla linea di vista e intorno alla compagnia; l'erba si abbassa dove stanno gli uomini; la camera in mappa sale se c'è un monte di mezzo.
 - Camera: vicina scende tra gli uomini e apre l'orizzonte, lontana guarda dall'alto. All'inizio di ogni battaglia una carrellata (un tocco la accorcia).
 - Niente file di modelli né texture disegnate a mano: tutto in codice, più due immagini generate da `tools/make_textures.py`.

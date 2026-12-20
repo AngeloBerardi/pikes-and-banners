@@ -1,6 +1,7 @@
 // Open-air light: the one lighting model of the whole 3D world.
-//  - two soft tones: a warm sunlit side and a cool, sky-blue shade, with a rounded border between;
-//  - a bright rim where the sun grazes a silhouette;
+//  - two flat tones, as in a painted background: a warm sunlit side and a cool shade of the same
+//    colour (deeper and a little richer), with one short clean step between them;
+//  - a thin bright rim where the sun grazes a silhouette;
 //  - the shadows of clouds sliding over the land;
 //  - aerial perspective: distance turns everything pale blue, warm toward the sun.
 // All colours come from global parameters set by Look (time of day and weather).
@@ -36,7 +37,7 @@ varying float air_cld;
 float air_cloud(vec2 p, float t) {
 	vec2 uv = p * 0.0021 - wind.xy * t * 0.0045;
 	float n = texture(noise_tex, uv).r * 0.82 + texture(noise_tex, uv * 3.3).g * 0.18;
-	return smoothstep(0.56, 0.70, n) * cloud_amt;
+	return smoothstep(0.58, 0.66, n) * cloud_amt;
 }
 
 vec4 air_fog(vec3 wpos, vec3 cam) {
@@ -54,14 +55,20 @@ vec4 air_fog(vec3 wpos, vec3 cam) {
 
 void light() {
 	float nl = dot(NORMAL, LIGHT);
-	float band = smoothstep(AIR_EDGE - AIR_SOFT, AIR_EDGE + AIR_SOFT, nl);
-	float cast_s = smoothstep(0.15, 0.85, ATTENUATION);
+	// painted cel light: every surface has a lit tone and a shade tone, with one short clean step
+	// between them (the soft width of each material is kept, only tightened)
+	float band = smoothstep(AIR_EDGE - AIR_SOFT * 0.42, AIR_EDGE + AIR_SOFT * 0.42, nl);
+	float cast_s = smoothstep(0.32, 0.68, ATTENUATION);
 	float lit = band * cast_s * (1.0 - air_cld);
-	vec3 col = mix(shade_col, sun_col, lit);
-	// a little form inside each tone
-	col *= 0.9 + 0.14 * clamp(nl, 0.0, 1.0) * lit + 0.06 * (1.0 - lit) * clamp(nl + 1.0, 0.0, 1.0);
+	// the shade of a colour is its own: deeper and a little richer, as a painter mixes it, never grey
+	vec3 a = max(ALBEDO, vec3(0.003));
+	float al = dot(a, vec3(0.3, 0.55, 0.15));
+	vec3 rich = clamp(max(mix(vec3(al), a, 1.32), vec3(0.0)) / a, vec3(0.6), vec3(1.65));
+	vec3 col = mix(shade_col * mix(vec3(1.0), rich, 0.85), sun_col, lit);
+	// only a whisper of form inside each tone: flat colour reads as paint
+	col *= 0.95 + 0.07 * clamp(nl, 0.0, 1.0) * lit + 0.04 * (1.0 - lit) * clamp(nl + 1.0, 0.0, 1.0);
 	float f = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	col += rim_col * (f * f * f) * (0.12 + 0.88 * lit) * AIR_RIM;
+	col += rim_col * smoothstep(0.55, 0.85, f) * (0.1 + 0.9 * lit) * AIR_RIM * 0.8;
 #ifdef AIR_TRANS
 	// leaves glow when the sun is behind them
 	float back = pow(clamp(dot(VIEW, -LIGHT), 0.0, 1.0), 3.0);

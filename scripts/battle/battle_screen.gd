@@ -288,6 +288,11 @@ func _key(ev: InputEventKey) -> void:
 		yaw -= 0.2
 	elif k == KEY_F1 or (k == KEY_SLASH and ev.shift_pressed):
 		_toggle_help()
+	elif k == KEY_T and not ctrl:
+		_next_hour()
+	elif k == KEY_P and not ctrl:
+		PixelArt.toggle_paint(svc)
+		_toast(L.t("Finitura dipinta: sì") if Settings.paint else L.t("Finitura dipinta: no"))
 	elif sim.phase == "battle" and not sim.direct and not sel.is_empty():
 		match k:
 			KEY_C:
@@ -303,6 +308,15 @@ func _key(ev: InputEventKey) -> void:
 				_o_retreat()
 			KEY_F:
 				quick.toggle_forms()
+
+## T: the four painted hours of the day, in turn
+const HOURS := [[13.0, "Mezzogiorno"], [16.5, "Pomeriggio"], [18.4, "Ora d'oro"], [19.7, "Tramonto"]]
+var _hour_i := -1
+
+func _next_hour() -> void:
+	_hour_i = (_hour_i + 1) % HOURS.size()
+	view.set_hour(float(HOURS[_hour_i][0]))
+	_toast(L.t(str(HOURS[_hour_i][1])))
 
 ## held keys move the view (WASD, arrows)
 func _keys_pan(delta: float) -> void:
@@ -1705,7 +1719,8 @@ const HELP_PC := ["Clic sinistro: sceglie un reparto (Maiusc per aggiungere, due
 	"Tasto centrale oppure WASD e frecce: sposta la visuale. Rotella: zoom. Q ed E: ruota",
 	"C carica, H tieni, V avanza, B arretra, X ritirata, F formazioni",
 	"Spazio: pausa tattica. + e -: velocità. Tab: vista d'insieme. Invio: alla battaglia",
-	"Ctrl+1...9 salva un gruppo, 1...9 lo richiama. Ctrl+Z: annulla l'ultimo ordine. Ctrl+A: tutti"]
+	"Ctrl+1...9 salva un gruppo, 1...9 lo richiama. Ctrl+Z: annulla l'ultimo ordine. Ctrl+A: tutti",
+	"T: ora del giorno (mezzogiorno, pomeriggio, ora d'oro, tramonto). P: finitura dipinta"]
 const HELP_TOUCH := ["Tocca uno stendardo o una carta per scegliere un reparto; due tocchi: tutti quelli dello stesso tipo",
 	"Un dito sul vuoto sposta la visuale; due dita fanno zoom e ruotano",
 	"Per la linea di battaglia tieni premuto un attimo sul vuoto e poi trascina",

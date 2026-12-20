@@ -1,9 +1,9 @@
 shader_type spatial;
 render_mode cull_disabled, ambient_light_disabled, specular_disabled;
-#define AIR_EDGE 0.06
-#define AIR_SOFT 0.2
-#define AIR_RIM 0.28
-#define AIR_TRANS 0.3
+#define AIR_EDGE 0.04
+#define AIR_SOFT 0.16
+#define AIR_RIM 0.22
+#define AIR_TRANS 0.24
 #include "res://shaders/air.gdshaderinc"
 // Trees, bushes, crops and stones drawn with MultiMesh. Crowns are made of leaf cards that always
 // face the camera, lit with the rounded normal of the whole crown, so a tree reads as a few soft
@@ -98,12 +98,15 @@ void fragment() {
 			if (tex.a < 0.45) {
 				discard;
 			}
-			c *= 0.35 + tex.r * 0.8;
+			// a painted crown: the leaf shape gives the edge, not a speckle inside
+			c *= 0.78 + tex.r * 0.3;
 		}
-		// deep and cool inside the crown, warm and light on top
-		c *= mix(0.5, 1.12, ao);
-		c = mix(c, c * vec3(1.22, 1.12, 0.72), smoothstep(0.72, 1.0, ao) * 0.6);
-		c = mix(c, c * vec3(0.78, 0.96, 1.25), smoothstep(0.62, 0.3, ao) * 0.6);
+		// rounded masses of leaves in a few flat tones: a deep cool heart, the body of the crown,
+		// and a warm light cap on top
+		float tone = smoothstep(0.30, 0.38, ao) * 0.55 + smoothstep(0.70, 0.78, ao) * 0.45;
+		c *= mix(0.58, 1.1, tone);
+		c = mix(c, c * vec3(1.18, 1.1, 0.74), smoothstep(0.74, 0.82, ao) * 0.55);
+		c = mix(c, c * vec3(0.76, 0.94, 1.22), (1.0 - smoothstep(0.30, 0.38, ao)) * 0.6);
 		c = mix(c, vec3(0.8, 0.86, 0.94), snow * smoothstep(0.55, 0.95, ao));
 		// never in the way: leaves right before the lens thin out
 		if (PROJECTION_MATRIX[3][3] == 0.0) {
