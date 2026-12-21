@@ -32,8 +32,8 @@ void fragment() {
 		float edge = 0.70 - r + (n - 0.5) * 0.7;
 		float lit = smoothstep(-0.15, 0.25, UV.y * 0.6 - UV.x * 0.25 + (n - 0.5) * 1.2);
 		vec3 c = tint.rgb * tint.rgb;
-		c = mix(c, vec3(dot(c, vec3(0.34))), 0.35) * 1.15;
-		ALBEDO = c * mix(shade_col * 1.15, sun_col, lit);
+		c = mix(c, vec3(dot(c, vec3(0.34))), 0.62) * 1.25;
+		ALBEDO = c * mix(shade_col * 1.15, mix(sun_col, vec3(dot(sun_col, vec3(0.34))), 0.5), lit);
 		ALPHA = tint.a * 0.72 * smoothstep(0.0, 0.30, edge) * smoothstep(1.0, 0.80, r);
 	}
 }
