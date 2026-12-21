@@ -1,10 +1,11 @@
 shader_type spatial;
 render_mode ambient_light_disabled, specular_disabled;
 #define AIR_RIM 0.0
-#define AIR_EDGE 0.34
+#define AIR_EDGE 0.14
 #define AIR_SOFT 0.14
 #include "res://shaders/air.gdshaderinc"
-// Campaign land, painted. Vertex colour: r = farmland, g = woods, b = road verge; UV.x = height (-..1);
+// Campaign land, painted as a background (flat colour, slow tones, strokes down the slopes, rock in
+// flat facets). Vertex colour: r = farmland, g = woods, b = road verge; UV.x = height (-..1);
 // UV2 = the climate of the spot (how warm, how wet: Mappa.biome), which paints deserts, steppes,
 // savannahs, rainforests, northern woods and tundra, and lays snow where it is cold.
 // Layers: sea bed, beach and wet sand, bright and deep greens with golden meadows, a patchwork of
@@ -70,11 +71,16 @@ void fragment() {
 	// meadows
 	float macro = fbm3(p * 0.018);
 	vec3 c = mix(grass_a, grass_b, smoothstep(0.34, 0.66, macro));
-	// broad brush strokes
-	c *= 0.9 + 0.2 * texture(noise_tex, vec2(p.x * 0.012 + p.y * 0.004, p.y * 0.034)).g;
+	// thin brush strokes that run down the slope of each hill (across the wind on the flat)
+	vec2 down = wnrm.xz;
+	float stp = length(down);
+	vec2 sdir = normalize(mix(vec2(0.86, 0.51), down / max(stp, 0.0001), smoothstep(0.03, 0.14, stp)));
+	vec2 sq = vec2(dot(p, sdir), dot(p, vec2(-sdir.y, sdir.x)));
+	float stroke = texture(noise_tex, vec2(sq.x * 0.014, sq.y * 0.16)).g;
+	c *= 1.0 + (smoothstep(0.6, 0.66, stroke) * 0.1 - smoothstep(0.36, 0.3, stroke) * 0.08) * (0.5 + 0.5 * near);
 	float d = fbm3(p * 0.05 + 11.0);
 	c = mix(c, dry, smoothstep(0.55, 0.85, d + season_dry * 0.25) * 0.55);
-	c *= 0.93 + 0.12 * vnoise(p * 0.9) * (0.4 + 0.6 * near);
+	c *= 0.96 + 0.06 * vnoise(p * 0.9) * near;
 	// a little drier and paler on the low coastal hills
 	c = mix(c, dry * 0.95, clamp((0.12 - h) * 6.0, 0.0, 1.0) * 0.25);
 	// the climate paints over the green of home (the borders wander with the noise)
@@ -138,7 +144,11 @@ void fragment() {
 	// break up the flat facets of the large triangles
 	vec2 bump = mix(vec2(texture(noise_tex, p * 0.031).r, texture(noise_tex, p.yx * 0.031 + 0.5).r),
 		vec2(texture(noise_tex, wall * 0.031).r, texture(noise_tex, wall.yx * 0.031 + 0.5).r), steep) - 0.5;
-	vec3 bn = normalize(wnrm + vec3(bump.x, 0.0, bump.y) * 0.8 * rk_k);
+	vec3 bn = normalize(wnrm + vec3(bump.x, 0.0, bump.y) * 0.25 * rk_k);
+	// rock is cut into flat facets: each face of the land takes a single tone, lit or shaded
+	vec3 facet = normalize(cross(dFdx(wpos), dFdy(wpos)));
+	facet *= sign(dot(facet, wnrm) + 0.0001);
+	bn = normalize(mix(bn, facet, rk_k * 0.85));
 	NORMAL = normalize((VIEW_MATRIX * vec4(bn, 0.0)).xyz);
 	// snow on the peaks, held by the flats, cut by the steep faces
 	// (low in the cold lands, out of reach under the desert sun)
@@ -152,7 +162,7 @@ void fragment() {
 		float soil = (1.0 - sn) * (1.0 - rk_k);
 		float clump = texture(noise_tex, p * 0.23).g;
 		float fine = texture(noise_tex, p * 0.9 + vec2(0.37, 0.19)).r;
-		c *= 1.0 + close * (1.0 - rk_k) * ((clump - 0.5) * 0.34 + (fine - 0.5) * 0.28);
+		c *= 1.0 + close * (1.0 - rk_k) * ((clump - 0.5) * 0.2 + (fine - 0.5) * 0.08);
 		float earth = smoothstep(0.62, 0.72, texture(noise_tex, p * 0.11 + vec2(0.61, 0.23)).r);
 		c = mix(c, vec3(0.2, 0.13, 0.07), earth * close * soil * 0.35 * (1.0 - COLOR.g));
 		float grain = texture(noise_tex, p * 2.3).b;

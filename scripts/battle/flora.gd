@@ -379,10 +379,8 @@ static func _rock(st: SurfaceTool, c: Vector3, r: Vector3, rng: RandomNumberGene
 					cl = Color(0.17, 0.30, 0.04).lerp(Color(0.30, 0.40, 0.05), rng.randf())
 				var low := clampf((mid.y - c.y) / maxf(0.1, r.y) * 0.5 + 0.5, 0.0, 1.0)
 				cl = cl.darkened(0.28 * (1.0 - low))
-				var ns: Array = []
-				for p in [p0, p1, p2]:
-					ns.append((n * 0.72 + ((p as Vector3) - c).normalized() * 0.28).normalized())
-				_tri(st, p0, p1, p2, ns[0], ns[1], ns[2], cl, cl, cl, 0.0, 0.0, 0.0)
+				# cut into flat facets: each face takes one tone of the painted light, lit or shaded
+				_tri(st, p0, p1, p2, n, n, n, cl, cl, cl, 0.0, 0.0, 0.0)
 
 ## a boulder with a smaller stone leaning on it
 static func stone(seed := 10, moss := true) -> ArrayMesh:

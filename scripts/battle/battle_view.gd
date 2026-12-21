@@ -28,6 +28,7 @@ var ghost: MeshInstance3D
 var ground: MeshInstance3D
 var ground_mat: ShaderMaterial
 var soldier_mat: ShaderMaterial
+var soldier_far: ShaderMaterial   # the same without the ink line, for far platoons
 var selected := {}           # reg id -> true
 var sun: DirectionalLight3D
 var works: SiegeView        # sieges only
@@ -59,10 +60,12 @@ func build(p_sim: BattleSim) -> void:
 	if not hero_look.is_empty():
 		soldier_mat.set_shader_parameter("accent0", Aspetto.accent(hero_look))
 	soldier_mat.set_shader_parameter("team1", _apart(DB.faction_color(sim.factions[1]), c0))
+	# far platoons (and the shadow casters) skip the ink: a fraction of a pixel there, and half the cost
+	soldier_far = soldier_mat.duplicate()
 	if Settings.outline:
 		var ink := ShaderMaterial.new()
 		ink.shader = load("res://shaders/soldier_ink.gdshader")
-		ink.set_shader_parameter("width", 0.045)
+		ink.set_shader_parameter("width", 0.06)
 		soldier_mat.next_pass = ink
 	slot_of.resize(sim.n)
 	group_of.resize(sim.n)
@@ -91,6 +94,7 @@ func build(p_sim: BattleSim) -> void:
 		if Settings.shadows:
 			g["shade"] = _platoon(g, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
 			(g["shade"] as MultiMeshInstance3D).visible = false
+			(g["shade"] as MultiMeshInstance3D).material_override = soldier_far
 		var b := PackedFloat32Array()
 		b.resize(int(g["count"]) * 20)
 		for q in int(g["count"]):
@@ -167,7 +171,7 @@ func _platoon(g: Dictionary, casts: GeometryInstance3D.ShadowCastingSetting) -> 
 	m.instance_count = g["count"]
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = m
-	mi.material_override = soldier_mat
+	mi.material_override = soldier_far
 	mi.cast_shadow = casts
 	mi.custom_aabb = AABB(Vector3(-40, -10, -40), Vector3(sim.W + 80, 60, sim.H + 80))
 	add_child(mi)
@@ -373,7 +377,7 @@ static func _apart(theirs: Color, ours: Color) -> Color:
 func _tinted_flag(side: int) -> ArrayMesh:
 	var col: Color = soldier_mat.get_shader_parameter("team1") if side == 1 else soldier_mat.get_shader_parameter("team0")
 	var m := MeshKit.tint(MeshKit.flag() if side == 1 or hero_look.is_empty() else HeroFigure.flag(hero_look), col)
-	m.surface_set_material(0, MeshKit.material(true, 0.05, 1.0, true))
+	m.surface_set_material(0, MeshKit.material(false, 0.0, 1.0, true))
 	return m
 
 func _environment() -> void:
@@ -387,6 +391,11 @@ func _environment() -> void:
 		if Settings.quality == 0:
 			pr.amount = 160
 		add_child(pr)
+
+## change the hour of the light on a field already built (the T key)
+func set_hour(h: float) -> void:
+	hour = h
+	Look.apply(h, sim.weather, false, sun, world_env.environment if world_env else null)
 
 ## small things that make the air alive: drifting pollen or fireflies, birds wheeling over the field
 func _atmosphere() -> void:
@@ -1149,6 +1158,7 @@ func update(alpha: float) -> void:
 		if want != cur and absf(d - (LOD_NEAR if mini(want, cur) == 0 else LOD_MID)) > 2.5:
 			G["lod"] = want
 			mi.multimesh.mesh = _model(G["kind"], want)
+			mi.material_override = soldier_far if want == 2 else soldier_mat
 		mi.multimesh.buffer = gbuf[g]
 		var own := shade == null or int(G["lod"]) == 2
 		mi.cast_shadow = SHADOWS_OWN if own and Settings.shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

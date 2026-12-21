@@ -44,6 +44,10 @@ func _ready() -> void:
 	var vp := SubViewport.new()
 	vp.own_world_3d = true
 	Look.finish(self, vp)
+	# the painted finish behind the menus too
+	if not Settings.pixel_art:
+		material = PixelArt.finish_material()
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(vp)
 	var hour: float = spec.get("hour", 16.8)
 	var weather: String = spec.get("weather", "Sereno")

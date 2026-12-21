@@ -110,15 +110,24 @@ void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float t
 			joint(v, n, vec3(0.0, 0.51, -0.01), -s.y * w2 * walking);
 			joint(v, n, vec3(0.0, 0.93, 0.0), s.x * w1 * walking);
 		} else {
+			float arm_k = mix(0.16, 0.34, run) * walking;
 			if (limb < 10.5) {
-				float swing = -sin(t * PI2) * mix(0.16, 0.34, run) * walking;
+				float swing = -sin(t * PI2) * arm_k;
 				joint(v, n, vec3(0.0, 1.37, 0.0), swing * w1);
 			} else if (limb < 11.5) {
+				// the weapon arm swings against the other one (held closer), unless it strikes
+				float swing = sin(t * PI2) * arm_k * 0.45 * (1.0 - clamp(blow * 3.0, 0.0, 1.0));
+				joint(v, n, vec3(0.0, 1.37, 0.0), swing * w1);
 				v.z -= blow * 0.52 * w1;
 				v.y += blow * 0.12 * w1;
 			}
-			joint(v, n, vec3(0.0, 0.93, 0.0), -(run * 0.16 + blow * 0.12));
-			v.y += abs(sin(t * PI2)) * mix(0.035, 0.07, run) * walking + sin(time * 1.7 + id * 25.0) * 0.006 * (1.0 - walking) * alive;
+			// standing men breathe and shift their weight from foot to foot now and then
+			float idle = (1.0 - walking) * alive;
+			float breath = sin(time * 1.7 + id * 25.0);
+			joint(v, n, vec3(0.0, 0.93, 0.0), -(run * 0.16 + blow * 0.12) + breath * 0.012 * idle);
+			v.y += abs(sin(t * PI2)) * mix(0.035, 0.07, run) * walking + breath * 0.006 * idle;
+			// the body rides over the foot that bears it: a small sway, step by step
+			v.x += sin(t * PI2) * mix(0.022, 0.012, run) * walking + sin(time * 0.45 + id * 13.0) * 0.014 * idle;
 		}
 		return;
 	}

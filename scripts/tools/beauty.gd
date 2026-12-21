@@ -1,6 +1,6 @@
 extends Node
 ## Quick look at the 3D scenes from fixed viewpoints and hours, saved as PNGs.
-## xvfb-run godot --path . --rendering-driver opengl3 -- --beauty=/tmp/b [--only=menu,battle,map,split]
+## xvfb-run godot --path . --rendering-driver opengl3 -- --beauty=/tmp/b [--only=menu,battle,map,split,hours]
 ## `--quality=0..2` picks the preset to measure (default 2). `split` says what each part costs.
 
 var out := "/tmp/beauty"
@@ -461,6 +461,22 @@ func _run() -> void:
 		var nt: Control = await _battle(22.5, 55)
 		await _view(nt, Vector3(nt.sim.W * 0.5, 0, nt.sim.H - 40), 40.0, 0.2)
 		await _snap("battle_night")
+	if "hours" in only:
+		# the four painted hours (the T key) on one field, close and mid; then the paint finish off
+		var hb: Control = await _battle(13.0, 4217)
+		var hr: Regiment = hb.sim.regs[1]
+		var hc := Vector3(hr.pos.x, 0, hr.pos.y)
+		for h in [[13.0, "noon"], [16.5, "afternoon"], [18.4, "golden"], [19.7, "sunset"]]:
+			hb.view.set_hour(float(h[0]))
+			await _view(hb, hc, 22.0, 0.35)
+			await _snap("hour_%s_near" % h[1])
+			await _view(hb, hc + Vector3(0, 0, -6), 46.0, -0.7)
+			await _snap("hour_%s_mid" % h[1])
+		hb.view.set_hour(13.0)
+		PixelArt.toggle_paint(hb.svc)
+		await _view(hb, hc + Vector3(0, 0, -6), 46.0, -0.7)
+		await _snap("hour_noon_mid_nopaint")
+		PixelArt.toggle_paint(hb.svc)
 	if "extra" in only:
 		seed(5)
 		Game.new_campaign()

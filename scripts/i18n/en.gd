@@ -2371,4 +2371,11 @@ const T := {
 	"Monastero": "Monastery",
 	"Locanda": "Inn",
 	"Rovine": "Ruins",
+	"T: ora del giorno (mezzogiorno, pomeriggio, ora d'oro, tramonto). P: finitura dipinta": "T: time of day (noon, afternoon, golden hour, sunset). P: painted finish",
+	"Mezzogiorno": "Noon",
+	"Pomeriggio": "Afternoon",
+	"Ora d'oro": "Golden hour",
+	"Tramonto": "Sunset",
+	"Finitura dipinta: sì": "Painted finish: on",
+	"Finitura dipinta: no": "Painted finish: off",
 }

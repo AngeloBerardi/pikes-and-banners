@@ -33,12 +33,8 @@ static func begin() -> SurfaceTool:
 
 static func material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
+	# buildings are painted scenery: no ink line (only the figures are inked)
 	m.shader = load("res://shaders/building.gdshader")
-	if Settings.outline:
-		var o := ShaderMaterial.new()
-		o.shader = load("res://shaders/ink.gdshader")
-		o.set_shader_parameter("width", 0.05)
-		m.next_pass = o
 	return m
 
 static func _v(st: SurfaceTool, p: Vector3, n: Vector3, col: Color, kind: int, f: Color) -> void:

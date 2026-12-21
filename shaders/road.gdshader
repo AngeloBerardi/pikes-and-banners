@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode ambient_light_disabled, specular_disabled, cull_disabled;
 #define AIR_RIM 0.0
-#define AIR_EDGE 0.34
+#define AIR_EDGE 0.14
 #define AIR_SOFT 0.14
 #include "res://shaders/air.gdshaderinc"
 // Roads and lanes laid on the campaign land. Vertex colour = verge or beaten earth,

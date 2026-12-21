@@ -14,8 +14,8 @@ const DAY := [
 	[8.5, 33.0, Color(1.06, 0.98, 0.82), Color(0.57, 0.69, 0.82), Color(0.25, 0.54, 0.89), Color(0.77, 0.91, 0.96), Color(0.62, 0.79, 0.92), Color(0.96, 0.95, 0.82), Color(0.55, 0.66, 0.60)],
 	[13.0, 54.0, Color(1.05, 1.01, 0.89), Color(0.56, 0.70, 0.83), Color(0.17, 0.47, 0.90), Color(0.70, 0.88, 0.98), Color(0.60, 0.79, 0.95), Color(0.92, 0.95, 0.92), Color(0.50, 0.64, 0.66)],
 	[16.5, 30.0, Color(1.10, 0.93, 0.66), Color(0.56, 0.62, 0.80), Color(0.26, 0.48, 0.84), Color(0.95, 0.88, 0.72), Color(0.74, 0.77, 0.84), Color(1.0, 0.84, 0.54), Color(0.75, 0.62, 0.38)],
-	[18.4, 16.0, Color(1.16, 0.78, 0.44), Color(0.52, 0.49, 0.74), Color(0.29, 0.40, 0.74), Color(1.0, 0.74, 0.45), Color(0.80, 0.64, 0.66), Color(1.0, 0.68, 0.34), Color(1.0, 0.62, 0.28)],
-	[19.8, 8.0, Color(1.08, 0.56, 0.40), Color(0.45, 0.40, 0.68), Color(0.20, 0.24, 0.56), Color(0.98, 0.52, 0.40), Color(0.58, 0.42, 0.60), Color(1.0, 0.46, 0.28), Color(0.95, 0.45, 0.35)],
+	[18.4, 16.0, Color(1.13, 0.83, 0.52), Color(0.52, 0.49, 0.74), Color(0.29, 0.40, 0.74), Color(1.0, 0.74, 0.45), Color(0.80, 0.64, 0.66), Color(1.0, 0.68, 0.34), Color(1.0, 0.62, 0.28)],
+	[19.8, 8.0, Color(1.07, 0.62, 0.45), Color(0.45, 0.40, 0.68), Color(0.20, 0.24, 0.56), Color(0.98, 0.52, 0.40), Color(0.58, 0.42, 0.60), Color(1.0, 0.46, 0.28), Color(0.95, 0.45, 0.35)],
 	[21.2, 38.0, Color(0.50, 0.56, 0.90), Color(0.29, 0.34, 0.60), Color(0.05, 0.09, 0.24), Color(0.24, 0.28, 0.52), Color(0.20, 0.25, 0.46), Color(0.34, 0.34, 0.62), Color(0.38, 0.50, 0.95)],
 	[24.0, 48.0, Color(0.46, 0.58, 0.90), Color(0.27, 0.35, 0.62), Color(0.03, 0.06, 0.18), Color(0.15, 0.24, 0.44), Color(0.14, 0.22, 0.40), Color(0.24, 0.34, 0.60), Color(0.35, 0.50, 0.95)],
 ]
@@ -28,7 +28,8 @@ static func grass(biome: String, clima := 0) -> Array:
 		return CLIMA_GRASS[clima]
 	match biome:
 		"autumn": return [Color(0.46, 0.50, 0.18), Color(0.68, 0.60, 0.21), Color(0.76, 0.50, 0.22)]
-	return [Color(0.25, 0.47, 0.18), Color(0.48, 0.65, 0.19), Color(0.78, 0.67, 0.28)]
+	# a summer valley: one family of meadow greens, deep and light, and a warm straw for the dry spots
+	return [Color(0.23, 0.46, 0.19), Color(0.47, 0.66, 0.24), Color(0.78, 0.70, 0.34)]
 
 ## the same, for the lands of other climates (the index is Mappa.biome): temperate (not used: the
 ## three above), mediterranean, boreal, tundra, steppe, desert, savannah, rainforest
@@ -144,6 +145,8 @@ static func apply(hour: float, weather := "Sereno", map := false, sun: Direction
 		sun.basis = Basis.looking_at(-dir, Vector3.UP)
 		sun.light_color = sun_c
 		sun.shadow_opacity = 0.65 if overcast else 1.0
+		# a high sun throws short soft shadows; going down, they stretch and sharpen
+		sun.shadow_blur = lerpf(0.3, 1.1, clampf((height - 8.0) / 42.0, 0.0, 1.0))
 	if env:
 		env.ambient_light_color = shade_c.lerp(Color.WHITE, 0.2)
 
