@@ -21,6 +21,46 @@ var swell_at := Vector3.ZERO
 ## everything added is moved by this (a rider is a standing man lifted into the saddle)
 var shift := Vector3.ZERO
 
+## what the points are made of (see shaders/matter.gdshaderinc); -1 = told by the colour
+const PLAIN := 0
+const PLATE := 1
+const MAILED := 2
+const WOVEN := 3
+const HIDE := 4
+const WOODEN := 5
+const HAIRY := 6
+var mat := -1
+## how much the ready-made parts added now flutter at their lower edge (long horse cloths)
+var hang := 0.0
+
+static func matter(c: Color) -> int:
+	var top := maxf(c.r, maxf(c.g, c.b))
+	if top < 0.13:
+		return PLAIN
+	if (c.g < 0.1 * c.r and c.b > 0.8 * c.r) or (c.r < 0.1 * c.g and c.b > 0.8 * c.g):
+		return WOVEN
+	if c.b < 0.06 * c.r:
+		return HAIRY
+	var g := c.g / maxf(c.r, 0.001)
+	var b := c.b / maxf(c.r, 0.001)
+	if g > 0.74 and g < 0.84 and b > 0.55 and b < 0.66:
+		return PLAIN
+	if b >= 1.02 and b < 1.3 and top - minf(c.r, minf(c.g, c.b)) < 0.22 * top and top > 0.24:
+		return PLATE
+	if absf(g - 0.815) < 0.03 and b < 0.42 and c.r > 0.55:
+		return PLATE       # gold
+	if absf(g - 0.6875) < 0.013 and absf(b - 0.4167) < 0.03:
+		return WOODEN
+	if (absf(g - 0.714) < 0.014 and absf(b - 0.476) < 0.03) or (absf(g - 0.667) < 0.008 and absf(b - 0.4167) < 0.03):
+		return HIDE
+	return WOVEN
+
+## the colour with its material written in the alpha
+func _made(c: Color) -> Color:
+	if c.a > 0.99:
+		c.a = 1.0 - 4.0 * (mat if mat >= 0 and matter(c) != PLAIN else matter(c)) / 255.0
+	return c
+
 ## packs limb and weights into UV2: x = limb + w1 / 2, y = int(w2 * 100) + w3 / 2
 static func pack(l: int, w1: float, w2 := 0.0, w3 := 0.0) -> Vector2:
 	return Vector2(l + clampf(w1, 0.0, 1.0) * 0.5, floorf(clampf(w2, 0.0, 1.0) * 100.0) + clampf(w3, 0.0, 1.0) * 0.5)
@@ -51,7 +91,7 @@ func vert(p: Vector3, n: Vector3, c: Color, uv := Vector2.ZERO) -> int:
 	p += shift
 	pos.append(p)
 	nrm.append(n)
-	col.append(c)
+	col.append(_made(c))
 	uvs.append(uv)
 	rig.append(_rig_for(p, uv))
 	return pos.size() - 1
@@ -75,8 +115,26 @@ func add_arrays(arr: Array, paint := Callable()) -> void:
 	for i in P.size():
 		pos.append(P[i] + shift)
 		nrm.append(N[i])
+		col.append(_made(paint.call(C[i], P[i]) if paint.is_valid() else C[i]))
+		uvs.append(Vector2(0.0, hang * 0.45 * smoothstep(1.35, 0.6, P[i].y)) if hang > 0.0 else Vector2.ZERO)
+		rig.append(U[i])
+	for i in I.size():
+		idx.append(base + I[i])
+
+## a beast of the pack (Beasts), `size` times as large: UV tells the shader where its limbs hinge
+func add_beast(arr: Array, pivots: PackedVector2Array, size := 1.0, paint := Callable()) -> void:
+	var P: PackedVector3Array = arr[0]
+	var N: PackedVector3Array = arr[1]
+	var C: PackedColorArray = arr[2]
+	var U: PackedVector2Array = arr[3]
+	var I: PackedInt32Array = arr[4]
+	var base := pos.size()
+	for i in P.size():
+		var pv := pivots[int(U[i].x)] * size
+		pos.append(P[i] * size + shift)
+		nrm.append(N[i])
 		col.append(paint.call(C[i], P[i]) if paint.is_valid() else C[i])
-		uvs.append(Vector2.ZERO)
+		uvs.append(Vector2(-(4.0 + pv.y), -pv.x))
 		rig.append(U[i])
 	for i in I.size():
 		idx.append(base + I[i])

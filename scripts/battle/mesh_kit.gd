@@ -531,18 +531,24 @@ static func haystack() -> ArrayMesh:
 
 ## a standard: pole with a gilt finial, a crossbar and a swallow-tailed banner with an accent band
 static func flag() -> ArrayMesh:
-	var st := _begin()
-	box(st, Vector3(0, 3.0, 0), Vector3(0.1, 6.0, 0.1), WOOD)
-	box(st, Vector3(0.75, 5.75, 0), Vector3(1.6, 0.06, 0.06), WOOD.darkened(0.1))
-	box(st, Vector3(0.75, 5.1, 0), Vector3(1.4, 1.2, 0.05), TEAM)
-	box(st, Vector3(0.75, 5.1, 0.005), Vector3(1.4, 0.24, 0.05), ACCENT)
-	box(st, Vector3(0.34, 4.25, 0), Vector3(0.58, 0.5, 0.05), TEAM)
-	box(st, Vector3(1.16, 4.25, 0), Vector3(0.58, 0.5, 0.05), TEAM)
-	box(st, Vector3(0, 6.1, 0), Vector3(0.24, 0.24, 0.24), GOLD)
-	box(st, Vector3(0, 6.35, 0), Vector3(0.08, 0.3, 0.08), GOLD)
+	var st := Figures._st()
+	HeroFigure.banner_cloth(st, TEAM, ACCENT, WOOD)
+	# a cross in the accent of the company
+	for side in [-1.0, 1.0]:
+		var o := Vector3(0, 0, 0.020 * side)
+		for k in 6:
+			var x0 := 0.24 + k * 0.18
+			Figures.cloth(st, [[Vector3(x0, 5.26, 0) + o, Vector3(x0 + 0.18, 5.26, 0) + o], [Vector3(x0, 5.08, 0) + o, Vector3(x0 + 0.18, 5.08, 0) + o]], ACCENT, Vector2.ZERO, Vector3(0, 0, side))
+			var y0 := 5.60 - k * 0.17
+			Figures.cloth(st, [[Vector3(0.69, y0, 0) + o * 1.1, Vector3(0.85, y0, 0) + o * 1.1], [Vector3(0.69, y0 - 0.17, 0) + o * 1.1, Vector3(0.85, y0 - 0.17, 0) + o * 1.1]], ACCENT, Vector2.ZERO, Vector3(0, 0, side))
 	return st.commit()
 
+## an arrow in flight: ash shaft, steel point, three goose feathers (it flies toward -z)
 static func arrow() -> ArrayMesh:
 	var st := _begin()
-	box(st, Vector3(0, 0, 0), Vector3(0.05, 0.05, 0.9), Color(0.3, 0.22, 0.14))
+	box(st, Vector3(0, 0, 0), Vector3(0.035, 0.035, 0.9), Color(0.50, 0.37, 0.22))
+	box(st, Vector3(0, 0, -0.48), Vector3(0.055, 0.055, 0.10), Color(0.55, 0.57, 0.62))
+	box(st, Vector3(0, 0.05, 0.36), Vector3(0.012, 0.09, 0.20), Color(0.93, 0.90, 0.82))
+	box(st, Vector3(0.045, -0.025, 0.36), Vector3(0.09, 0.012, 0.20), Color(0.93, 0.90, 0.82))
+	box(st, Vector3(-0.045, -0.025, 0.36), Vector3(0.09, 0.012, 0.20), Color(0.75, 0.22, 0.18))
 	return st.commit()

@@ -16,6 +16,8 @@ const STRAW := 7
 const DARK := 8
 const BLANK := 9
 const COBBLE := 10
+const TIMBER := 11
+const LAMP := 12
 
 const C_STONE := Color(0.86, 0.79, 0.65)
 const C_STONE_D := Color(0.70, 0.64, 0.53)
@@ -25,6 +27,9 @@ const C_BRICK := Color(0.66, 0.36, 0.26)
 const PLASTERS := [Color(0.88, 0.76, 0.56), Color(0.9, 0.82, 0.66), Color(0.86, 0.66, 0.52), Color(0.82, 0.78, 0.68), Color(0.9, 0.72, 0.5), Color(0.8, 0.6, 0.48)]
 const ROOFS := [Color(0.72, 0.38, 0.24), Color(0.66, 0.34, 0.22), Color(0.76, 0.44, 0.28), Color(0.62, 0.4, 0.3)]
 
+## the lightest quality: buildings without their trimmings
+static var spare := false
+
 static func begin() -> SurfaceTool:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -33,12 +38,8 @@ static func begin() -> SurfaceTool:
 
 static func material() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
+	# buildings are painted scenery: no ink line (only the figures are inked)
 	m.shader = load("res://shaders/building.gdshader")
-	if Settings.outline:
-		var o := ShaderMaterial.new()
-		o.shader = load("res://shaders/ink.gdshader")
-		o.set_shader_parameter("width", 0.05)
-		m.next_pass = o
 	return m
 
 static func _v(st: SurfaceTool, p: Vector3, n: Vector3, col: Color, kind: int, f: Color) -> void:
@@ -84,7 +85,7 @@ static func block(st: SurfaceTool, c: Vector3, s: Vector3, b: Basis, col: Color,
 	quad(st, A2, D2, C2, B2, tc, top, s.x, s.z)
 
 ## a gable roof over a w (x) by d (z) footprint, ridge along x, overhanging eaves
-static func gable(st: SurfaceTool, c: Vector3, w: float, d: float, h: float, b: Basis, roof: Color, wall: Color, wall_kind := BLANK) -> void:
+static func gable(st: SurfaceTool, c: Vector3, w: float, d: float, h: float, b: Basis, roof: Color, wall: Color, wall_kind := BLANK, cover := TILES) -> void:
 	var o := 0.18
 	var x := w * 0.5 + o
 	var z := d * 0.5 + o
@@ -93,8 +94,18 @@ static func gable(st: SurfaceTool, c: Vector3, w: float, d: float, h: float, b: 
 	var C: Vector3 = P.call(x, -0.08, z); var D: Vector3 = P.call(-x, -0.08, z)
 	var E: Vector3 = P.call(-x, h, 0); var F: Vector3 = P.call(x, h, 0)
 	var slope := Vector2(z, h + 0.08).length()
-	quad(st, B, A, E, F, roof, TILES, 2 * x, slope)
-	quad(st, D, C, F, E, roof.darkened(0.12), TILES, 2 * x, slope)
+	quad(st, B, A, E, F, roof, cover, 2 * x, slope)
+	quad(st, D, C, F, E, roof.darkened(0.12), cover, 2 * x, slope)
+	# barge boards along the slopes
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var lo: Vector3 = P.call(sx * x, -0.14, sz * z)
+			var hi: Vector3 = P.call(sx * x, h - 0.06, 0)
+			var up := b * Vector3(0, 0.10, 0)
+			if sx * sz > 0.0:
+				quad(st, lo, hi, hi + up, lo + up, roof.darkened(0.42), PLAIN)
+			else:
+				quad(st, hi, lo, lo + up, hi + up, roof.darkened(0.42), PLAIN)
 	# gable ends
 	var hw := w * 0.5
 	var hd := d * 0.5
@@ -209,6 +220,12 @@ static func wall(st: SurfaceTool, a: Vector3, b: Vector3, h: float, thick: float
 	if not crown:
 		return
 	var top := mid.y + h
+	# buttresses along the outer face, a string course under the parapet
+	var run := dir.length()
+	for k in (0 if spare else int(run / 1.8)):
+		for sz in [-1.0, 1.0]:
+			block(st, Vector3(a.x, ground, a.z) + bs * Vector3((k + 0.5) * 1.8, 0, sz * (thick * 0.5 + 0.06)), Vector3(0.34, (h + mid.y - ground) * 0.72, 0.16), bs, col.darkened(0.05), STONE, STONE, col)
+	block(st, Vector3(mid.x, top - 0.16, mid.z), Vector3(run + thick * 0.4, 0.09, thick + 0.10), bs, col.lightened(0.07), PLAIN, PLAIN)
 	var side := bs * Vector3(0, 0, thick * 0.5 - 0.12)
 	merlons(st, Vector3(a.x, top, a.z) + side, Vector3(b.x, top, b.z) + side, 0.24, col, swallow, minf(0.55, h * 0.16))
 
@@ -217,6 +234,18 @@ static func square_tower(st: SurfaceTool, c: Vector3, w: float, h: float, col: C
 	block(st, c, Vector3(w, h, w), Basis.IDENTITY, col, STONE, STONE, col.darkened(0.1))
 	# corbels and a parapet that sticks out a little
 	block(st, c + Vector3(0, h - 0.05, 0), Vector3(w + 0.3, 0.3, w + 0.3), Basis.IDENTITY, col.darkened(0.05), STONE, STONE, col.darkened(0.15))
+	# a battered foot, stone brackets under the parapet, arrow loops and a string course
+	for k in 3:
+		block(st, c + Vector3(0, k * 0.26 - 0.2, 0), Vector3(w + 0.30 - k * 0.10, 0.27, w + 0.30 - k * 0.10), Basis.IDENTITY, col.darkened(0.08), STONE, STONE, col)
+	block(st, c + Vector3(0, h * 0.62, 0), Vector3(w + 0.07, 0.09, w + 0.07), Basis.IDENTITY, col.lightened(0.08), PLAIN, PLAIN)
+	var teeth := maxi(3, int(w / 0.42))
+	for s in (0 if spare else 4):
+		var bs := Basis(Vector3.UP, s * PI * 0.5)
+		for k in teeth:
+			block(st, c + bs * Vector3(lerpf(-w * 0.5 + 0.08, w * 0.5 - 0.08, k / (teeth - 1.0)), h - 0.30, -w * 0.5 - 0.06), Vector3(0.12, 0.26, 0.14), bs, col.darkened(0.1), PLAIN, PLAIN)
+		for y in [0.36, 0.76]:
+			block(st, c + bs * Vector3(0, h * y, -w * 0.5 - 0.012), Vector3(0.24, 0.66, 0.03), bs, col.lightened(0.10), PLAIN, PLAIN)
+			block(st, c + bs * Vector3(0, h * y + 0.07, -w * 0.5 - 0.022), Vector3(0.08, 0.52, 0.03), bs, Color(0.05, 0.04, 0.04), DARK, PLAIN)
 	if roof.r >= 0.0:
 		pyramid(st, c + Vector3(0, h + 0.25, 0), w + 0.3, w * 0.7, roof)
 	else:
@@ -229,37 +258,165 @@ static func square_tower(st: SurfaceTool, c: Vector3, w: float, h: float, col: C
 static func round_tower(st: SurfaceTool, c: Vector3, r: float, h: float, col: Color, roof: Color, seg := 10) -> void:
 	cylinder(st, c, r, h, seg, col, STONE)
 	cylinder(st, c + Vector3(0, h - 0.1, 0), r + 0.18, 0.4, seg, col.darkened(0.08), STONE)
+	if seg > 6 and not spare:
+		cylinder(st, c + Vector3(0, -0.2, 0), r + 0.14, 0.55, seg, col.darkened(0.08), STONE)
+		cylinder(st, c + Vector3(0, 0.35, 0), r + 0.06, 0.18, seg, col.lightened(0.06), PLAIN)
+		cylinder(st, c + Vector3(0, h * 0.62, 0), r + 0.04, 0.09, seg, col.lightened(0.08), PLAIN)
+		for k in seg:
+			var t := TAU * (k + 0.5) / seg
+			var out := Vector3(cos(t), 0, sin(t))
+			var bs := Basis(Vector3.UP, -t - PI * 0.5)
+			block(st, c + out * (r + 0.06) + Vector3(0, h - 0.36, 0), Vector3(0.12, 0.28, 0.16), bs, col.darkened(0.12), PLAIN, PLAIN)
+			if k % 3 == 0:
+				block(st, c + out * (r * cos(PI / seg) + 0.012) + Vector3(0, h * 0.40, 0), Vector3(0.20, 0.60, 0.03), bs, col.lightened(0.10), PLAIN, PLAIN)
+				block(st, c + out * (r * cos(PI / seg) + 0.024) + Vector3(0, h * 0.40 + 0.06, 0), Vector3(0.07, 0.48, 0.03), bs, Color(0.05, 0.04, 0.04), DARK, PLAIN)
 	if roof.r >= 0.0:
 		cone(st, c + Vector3(0, h + 0.3, 0), r + 0.3, r * 1.7, seg, roof, TILES)
+		if seg > 6:
+			# a finial with a weathercock's ball
+			block(st, c + Vector3(0, h + 0.24 + r * 1.7, 0), Vector3(0.05, 0.42, 0.05), Basis.IDENTITY, Color(0.28, 0.24, 0.2), PLAIN, PLAIN)
+			block(st, c + Vector3(0, h + 0.36 + r * 1.7, 0), Vector3(0.13, 0.13, 0.13), Basis(Vector3.UP, PI * 0.25), Color(0.90, 0.74, 0.30), PLAIN, PLAIN)
 	else:
 		for i in seg:
 			if i % 2 == 0:
 				var t := TAU * (i + 0.5) / seg
 				block(st, c + Vector3(cos(t) * (r + 0.05), h + 0.3, sin(t) * (r + 0.05)), Vector3(0.42, 0.45, 0.24), Basis(Vector3.UP, -t + PI * 0.5), col, STONE, PLAIN)
 
-## an Italian town house: plaster walls with windows, stone plinth, hipped or gable roof, chimney,
-## sometimes a little loggia on the top floor or shop arches at street level
+## a small dice of its own for the trimmings, so that the layout of a town stays as it was
+static func _dice(c: Vector3) -> RandomNumberGenerator:
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(Vector2i(roundi(c.x * 37.0), roundi(c.z * 41.0)))
+	return r
+
+static func chimney(st: SurfaceTool, c: Vector3, b: Basis, h: float, wall: Color, roof: Color) -> void:
+	block(st, c, Vector3(0.26, h, 0.26), b, wall, BRICK, PLAIN)
+	block(st, c + b * Vector3(0, h, 0), Vector3(0.36, 0.07, 0.36), b, wall.lightened(0.12), PLAIN, PLAIN)
+	for sx in [-0.07, 0.07]:
+		block(st, c + b * Vector3(sx, h + 0.07, 0), Vector3(0.05, 0.14, 0.24), b, wall.darkened(0.12), PLAIN, PLAIN)
+	block(st, c + b * Vector3(0, h + 0.21, 0), Vector3(0.34, 0.05, 0.34), b, roof.darkened(0.1), PLAIN, PLAIN)
+
+## a window in the roof, with its own little gable; `b` faces -z
+static func dormer(st: SurfaceTool, c: Vector3, b: Basis, wall: Color, roof: Color) -> void:
+	block(st, c, Vector3(0.52, 0.44, 0.62), b, wall, BLANK, PLAIN)
+	block(st, c + b * Vector3(0, 0.08, -0.315), Vector3(0.26, 0.30, 0.02), b, Color(0.12, 0.11, 0.12), DARK, PLAIN)
+	block(st, c + b * Vector3(0, 0.04, -0.33), Vector3(0.36, 0.05, 0.07), b, C_STONE, PLAIN, PLAIN)
+	gable(st, c + b * Vector3(0, 0.44, 0.0), 0.62, 0.46, 0.24, b * Basis(Vector3.UP, PI * 0.5), roof, wall)
+
+## a balcony on brackets, with a rail and flower boxes
+static func balcony(st: SurfaceTool, c: Vector3, b: Basis, w: float, dice: RandomNumberGenerator) -> void:
+	block(st, c + b * Vector3(0, 0, -0.17), Vector3(w, 0.06, 0.36), b, C_STONE, STONE, PLAIN)
+	for sx in [-0.4, 0.4]:
+		block(st, c + b * Vector3(sx * w, -0.16, -0.08), Vector3(0.07, 0.16, 0.18), b, C_STONE_D, PLAIN, PLAIN)
+	var iron := Color(0.16, 0.14, 0.14)
+	block(st, c + b * Vector3(0, 0.36, -0.33), Vector3(w, 0.035, 0.035), b, iron, PLAIN, PLAIN)
+	var n := maxi(3, int(w / 0.14))
+	for k in n:
+		block(st, c + b * Vector3(-w * 0.5 + w * k / (n - 1.0), 0.06, -0.33), Vector3(0.022, 0.30, 0.022), b, iron, PLAIN, PLAIN)
+	for k in 3:
+		var at := c + b * Vector3((k - 1) * w * 0.32, 0.38, -0.36)
+		block(st, at, Vector3(0.20, 0.09, 0.11), b, Color(0.62, 0.34, 0.22), PLAIN, PLAIN, Color(0.16, 0.30, 0.09))
+		for q in 3:
+			block(st, at + b * Vector3((q - 1) * 0.065, 0.08, dice.randf_range(-0.02, 0.02)), Vector3(0.055, 0.055, 0.055), b, [Color(0.82, 0.14, 0.13), Color(0.95, 0.62, 0.70), Color(0.93, 0.80, 0.30)][dice.randi() % 3], PLAIN, PLAIN)
+
+## a striped awning over a shop, its valance hanging
+static func awning(st: SurfaceTool, c: Vector3, b: Basis, w: float, col: Color) -> void:
+	var n := 6
+	for k in n:
+		var x0 := -w * 0.5 + w * k / n
+		var x1 := x0 + w / n
+		var cc := col if k % 2 == 0 else Color(0.92, 0.87, 0.74)
+		quad(st, c + b * Vector3(x1, -0.20, -0.48), c + b * Vector3(x0, -0.20, -0.48), c + b * Vector3(x0, 0, 0), c + b * Vector3(x1, 0, 0), cc, PLAIN)
+		quad(st, c + b * Vector3(x1, -0.30, -0.49), c + b * Vector3(x0, -0.30, -0.49), c + b * Vector3(x0, -0.20, -0.48), c + b * Vector3(x1, -0.20, -0.48), cc.darkened(0.1), PLAIN)
+
+## a lantern on an iron arm: it burns warm at dusk
+static func lantern(st: SurfaceTool, c: Vector3, b: Basis) -> void:
+	block(st, c + b * Vector3(0, 0.10, -0.12), Vector3(0.025, 0.025, 0.26), b, Color(0.14, 0.12, 0.12), PLAIN, PLAIN)
+	block(st, c + b * Vector3(0, -0.06, -0.24), Vector3(0.09, 0.13, 0.09), b, Color(1.0, 0.80, 0.45), LAMP, LAMP)
+	block(st, c + b * Vector3(0, 0.07, -0.24), Vector3(0.12, 0.03, 0.12), b, Color(0.16, 0.14, 0.14), PLAIN, PLAIN)
+
+## a barrel standing on its end
+static func barrel(st: SurfaceTool, c: Vector3, s := 1.0) -> void:
+	cylinder(st, c, 0.15 * s, 0.40 * s, 8, C_WOOD, WOOD)
+	for y in [0.07, 0.29]:
+		cylinder(st, c + Vector3(0, y * s, 0), 0.158 * s, 0.035 * s, 8, Color(0.26, 0.25, 0.26), PLAIN)
+	cone(st, c + Vector3(0, 0.40 * s, 0), 0.15 * s, 0.01, 8, C_WOOD.darkened(0.15), PLAIN)
+
+## a town house: plaster or half-timbered upper floors that lean over the street, stone plinth,
+## hipped or gable roof with dormers and chimneys, and what people add to a wall: balconies,
+## awnings, lanterns, a lean-to, barrels by the door
 static func house(st: SurfaceTool, c: Vector3, rot: float, w: float, d: float, floors: int, rng: RandomNumberGenerator) -> void:
 	var b := Basis(Vector3.UP, rot)
 	var wall: Color = PLASTERS[rng.randi() % PLASTERS.size()]
 	wall = wall.lerp(wall.lightened(0.1), rng.randf())
 	var roof: Color = ROOFS[rng.randi() % ROOFS.size()]
 	var h := 0.4 + floors * 1.15
-	block(st, c + b * Vector3(0, -0.6, 0), Vector3(w + 0.06, 0.95, d + 0.06), b, C_STONE_D, STONE, PLAIN)
-	block(st, c, Vector3(w, h, d), b, wall, PLASTER, PLAIN)
-	# string course between floors
-	if floors > 1:
-		block(st, c + b * Vector3(0, 1.5, 0), Vector3(w + 0.05, 0.08, d + 0.05), b, wall.lightened(0.15), PLAIN, PLAIN)
-	# door
-	block(st, c + b * Vector3(rng.randf_range(-w * 0.25, w * 0.25), 0.0, -d * 0.5 - 0.01), Vector3(0.5, 0.95, 0.04), b, C_WOOD.darkened(0.2), WOOD, PLAIN)
-	if rng.randf() < 0.55:
-		hip(st, c + b * Vector3(0, h, 0), w, d, minf(w, d) * 0.32, b, roof)
+	var door_x := rng.randf_range(-w * 0.25, w * 0.25)
+	var hipped := rng.randf() < 0.55
+	var smoke := rng.randf() < 0.6
+	var cx := rng.randf_range(-w * 0.3, w * 0.3) if smoke else 0.0
+	var dice := _dice(c)
+	block(st, c + b * Vector3(0, -0.6, 0), Vector3(w + 0.08, 0.95, d + 0.08), b, C_STONE_D, STONE, PLAIN, C_STONE)
+	# upper floors of oak and plaster on some houses, jutting out on brackets
+	var timber := floors > 1 and dice.randf() < 0.38
+	var jut := 0.13 if timber else 0.0
+	if timber:
+		block(st, c, Vector3(w, 1.55, d), b, wall, PLASTER, PLAIN)
+		block(st, c + b * Vector3(0, 1.55, 0), Vector3(w + jut * 2.0, h - 1.55, d + jut * 2.0), b, wall.lightened(0.10), TIMBER, PLAIN)
+		block(st, c + b * Vector3(0, 1.49, 0), Vector3(w + jut * 2.0 + 0.04, 0.09, d + jut * 2.0 + 0.04), b, C_WOOD.darkened(0.25), WOOD, PLAIN)
+		for k in maxi(2, int(w / 0.55)):
+			var x := lerpf(-w * 0.5 + 0.08, w * 0.5 - 0.08, k / maxf(1.0, maxi(2, int(w / 0.55)) - 1.0))
+			for sz in [-1.0, 1.0]:
+				block(st, c + b * Vector3(x, 1.33, sz * (d * 0.5 + 0.05)), Vector3(0.07, 0.17, 0.12), b, C_WOOD.darkened(0.2), PLAIN, PLAIN)
 	else:
-		gable(st, c + b * Vector3(0, h, 0), w, d, d * 0.36, b, roof, wall)
-	if rng.randf() < 0.6:
-		var cx := rng.randf_range(-w * 0.3, w * 0.3)
-		block(st, c + b * Vector3(cx, h - 0.2, d * 0.18), Vector3(0.26, 0.95, 0.26), b, wall.darkened(0.1), BRICK, PLAIN)
-		block(st, c + b * Vector3(cx, h + 0.72, d * 0.18), Vector3(0.36, 0.08, 0.36), b, roof.darkened(0.2), PLAIN, PLAIN)
+		block(st, c, Vector3(w, h, d), b, wall, PLASTER, PLAIN)
+		# string course between floors, and a cornice under the eaves
+		if floors > 1:
+			block(st, c + b * Vector3(0, 1.5, 0), Vector3(w + 0.05, 0.08, d + 0.05), b, wall.lightened(0.15), PLAIN, PLAIN)
+		block(st, c + b * Vector3(0, h - 0.16, 0), Vector3(w + 0.10, 0.10, d + 0.10), b, wall.lightened(0.18), PLAIN, PLAIN)
+	# the door in its stone frame, a step before it
+	var front := -d * 0.5
+	var dz := b * Vector3(door_x, 0, front)
+	block(st, c + dz + b * Vector3(0, 0, -0.02), Vector3(0.66, 1.04, 0.06), b, C_STONE, STONE, PLAIN)
+	block(st, c + dz + b * Vector3(0, 0.0, -0.045), Vector3(0.48, 0.94, 0.04), b, [C_WOOD.darkened(0.2), Color(0.30, 0.20, 0.13), Color(0.24, 0.32, 0.30)][dice.randi() % 3], WOOD, PLAIN)
+	block(st, c + dz + b * Vector3(0, -0.02, -0.16), Vector3(0.72, 0.09, 0.26), b, C_STONE_D, STONE, STONE)
+	var rh := minf(w, d) * 0.32 if hipped else d * 0.40
+	if hipped:
+		hip(st, c + b * Vector3(0, h, 0), w + jut * 2.0, d + jut * 2.0, rh, b, roof)
+	else:
+		gable(st, c + b * Vector3(0, h, 0), w + jut * 2.0, d + jut * 2.0, rh, b, roof, wall)
+	if spare:
+		return
+	if smoke:
+		chimney(st, c + b * Vector3(cx, h - 0.2, d * 0.18), b, 0.95 + rh * 0.35, wall.darkened(0.1), roof)
+	if not hipped and w > 1.4 and dice.randf() < 0.6:
+		var n := 2 if w > 2.6 else 1
+		for k in n:
+			dormer(st, c + b * Vector3((k - (n - 1) * 0.5) * w * 0.46, h + rh * 0.10, front * 0.58), b, wall.lightened(0.05), roof)
+	if floors > 1 and not timber and dice.randf() < 0.42:
+		balcony(st, c + b * Vector3(dice.randf_range(-0.15, 0.15) * w, 1.62, front), b, minf(w * 0.55, 1.5), dice)
+	var side := -1.0 if door_x > 0.0 else 1.0
+	if w > 1.6 and dice.randf() < 0.36:
+		awning(st, c + b * Vector3(side * w * 0.22, 1.16, front), b, minf(0.95, w * 0.42), [Color(0.70, 0.20, 0.15), Color(0.22, 0.38, 0.52), Color(0.34, 0.45, 0.20), Color(0.80, 0.56, 0.18)][dice.randi() % 4])
+		block(st, c + b * Vector3(side * w * 0.22, 0.0, front - 0.18), Vector3(0.62, 0.34, 0.26), b, C_WOOD, WOOD, PLAIN, Color(0.72, 0.42, 0.16))
+	elif dice.randf() < 0.5:
+		barrel(st, c + b * Vector3(side * w * 0.36, 0.0, front - 0.20))
+		if dice.randf() < 0.5:
+			block(st, c + b * Vector3(side * w * 0.36 - side * 0.36, 0.0, front - 0.18), Vector3(0.30, 0.28, 0.28), b * Basis(Vector3.UP, 0.3), C_WOOD.lightened(0.1), WOOD, WOOD)
+	if dice.randf() < 0.4:
+		lantern(st, c + dz + b * Vector3(0.42, 1.12, 0), b)
+	if dice.randf() < 0.22:
+		# a lean-to against the side
+		var x := (w * 0.5 + 0.36) * (1.0 if dice.randf() < 0.5 else -1.0)
+		block(st, c + b * Vector3(x, -0.3, d * 0.08), Vector3(0.72, 1.15, d * 0.62), b, C_WOOD if dice.randf() < 0.5 else wall.darkened(0.08), WOOD, PLAIN)
+		var top := h if h < 1.6 else 1.5
+		var x0 := x - signf(x) * 0.37
+		var x1 := x + signf(x) * 0.48
+		var z0 := d * 0.08 - d * 0.36
+		var z1 := d * 0.08 + d * 0.36
+		if x > 0.0:
+			quad(st, c + b * Vector3(x1, 0.80, z1), c + b * Vector3(x1, 0.80, z0), c + b * Vector3(x0, top - 0.12, z0), c + b * Vector3(x0, top - 0.12, z1), roof.darkened(0.05), TILES)
+		else:
+			quad(st, c + b * Vector3(x1, 0.80, z0), c + b * Vector3(x1, 0.80, z1), c + b * Vector3(x0, top - 0.12, z1), c + b * Vector3(x0, top - 0.12, z0), roof.darkened(0.05), TILES)
 
 ## a farmhouse with an outside stair and a dovecote tower (the countryside "casa colonica")
 static func farmhouse(st: SurfaceTool, c: Vector3, rot: float, rng: RandomNumberGenerator) -> void:
@@ -273,13 +430,35 @@ static func farmhouse(st: SurfaceTool, c: Vector3, rot: float, rng: RandomNumber
 	# outside stair and a porch with a stone arch
 	block(st, c + b * Vector3(-0.9, 0, -1.55), Vector3(1.6, 1.2, 0.7), b, C_STONE_D, RUBBLE, STONE)
 	block(st, c + b * Vector3(-1.6, 0, 1.3), Vector3(1.2, 1.6, 0.6), b, C_WOOD, WOOD, PLAIN)
+	if spare:
+		return
+	var dice := _dice(c)
+	chimney(st, c + b * Vector3(-0.8, 2.7, 0.3), b, 0.9, wall.darkened(0.1), roof)
+	# a pergola with its vine, pots and barrels, a stack of firewood
+	for sx in [-1.7, -0.55]:
+		block(st, c + b * Vector3(sx, 0, -2.3), Vector3(0.12, 1.7, 0.12), b, C_WOOD, WOOD, PLAIN)
+	for k in 5:
+		block(st, c + b * Vector3(-1.75 + k * 0.32, 1.7, -1.75), Vector3(0.07, 0.07, 1.25), b, C_WOOD.darkened(0.1), PLAIN, PLAIN)
+		block(st, c + b * Vector3(-1.75 + k * 0.32, 1.72, -1.9 + dice.randf_range(-0.3, 0.3)), Vector3(0.36, 0.16, 0.55), b * Basis(Vector3.UP, dice.randf()), Color(0.27, 0.42, 0.13).lightened(dice.randf() * 0.12), PLAIN, PLAIN)
+	for k in 3:
+		barrel(st, c + b * Vector3(0.3 + k * 0.42, 0, -1.45 - (k % 2) * 0.1), 1.0 + (k % 2) * 0.15)
+	for q in 3:
+		for k in 5 - q:
+			block(st, c + b * Vector3(1.95, q * 0.17, -0.9 + q * 0.09 + k * 0.18), Vector3(0.42, 0.16, 0.16), b, C_WOOD.lightened(0.06 * (k % 3)), PLAIN, PLAIN)
 
 ## a barn of planks with a straw roof
 static func barn(st: SurfaceTool, c: Vector3, rot: float) -> void:
 	var b := Basis(Vector3.UP, rot)
 	block(st, c, Vector3(3.0, 1.7, 2.0), b, C_WOOD, WOOD, PLAIN)
 	block(st, c + b * Vector3(0, 0, -1.01), Vector3(1.0, 1.4, 0.04), b, Color(0.1, 0.08, 0.07), DARK, PLAIN)
-	gable(st, c + b * Vector3(0, 1.7, 0), 3.0, 2.0, 1.1, b, Color(0.7, 0.6, 0.36), C_WOOD, WOOD)
+	gable(st, c + b * Vector3(0, 1.7, 0), 3.0, 2.0, 1.1, b, Color(0.7, 0.6, 0.36), C_WOOD, WOOD, STRAW)
+	# posts and cross-braces, the leaves of the door, hay spilling out
+	for sx in [-1.5, -0.62, 0.62, 1.5]:
+		block(st, c + b * Vector3(sx, 0, -1.03), Vector3(0.12, 1.7, 0.08), b, C_WOOD.darkened(0.25), WOOD, PLAIN)
+	for sx in [-1.0, 1.0]:
+		block(st, c + b * Vector3(sx * 0.78, 0.02, -1.14), Vector3(0.52, 1.34, 0.05), b * Basis(Vector3.UP, sx * 0.5), C_WOOD.lightened(0.05), WOOD, PLAIN)
+	for k in 4:
+		block(st, c + b * Vector3(-0.3 + k * 0.2, 0, -1.2 - (k % 2) * 0.18), Vector3(0.4, 0.22, 0.34), b * Basis(Vector3.UP, k * 0.7), Color(0.82, 0.68, 0.34), STRAW, STRAW)
 
 ## a church: nave, aisles, apse, façade with a rose window, a bell tower; a dome if it is a cathedral
 static func church(st: SurfaceTool, c: Vector3, rot: float, s: float, cathedral: bool) -> void:
@@ -302,6 +481,23 @@ static func church(st: SurfaceTool, c: Vector3, rot: float, s: float, cathedral:
 			block(st, c + b * Vector3(0, H * (0.2 + k * 0.22), -L * 0.5 - 0.02), Vector3(W + 0.02, 0.1 * s, 0.05), b, Color(0.35, 0.4, 0.36), PLAIN, PLAIN)
 		cylinder(st, c + b * Vector3(0, H * 0.85, L * 0.12), W * 0.62, H * 0.45, 12, wall, BLANK)
 		dome(st, c + b * Vector3(0, H * 1.3, L * 0.12), W * 0.66, 12, Color(0.72, 0.38, 0.24))
+	for k in 4:
+		var z := lerpf(-L * 0.34, L * 0.40, k / 3.0)
+		for sx in [-1.0, 1.0]:
+			var ox: float = sx * (W * 0.5 + 1.1 * s)
+			block(st, c + b * Vector3(ox, 0, z), Vector3(0.22 * s, H * 0.55, 0.26 * s), b, wall.darkened(0.10), STONE, STONE, wall)
+			if k < 3:
+				var zm := z + L * 0.123
+				block(st, c + b * Vector3(ox - sx * 0.02, H * 0.20, zm), Vector3(0.05, H * 0.30, 0.30 * s), b, Color(0.20, 0.26, 0.38), LAMP if k == 1 else PLAIN, PLAIN)
+				block(st, c + b * Vector3(sx * (W * 0.5 + 0.01), H * 0.72, zm), Vector3(0.05, H * 0.18, 0.26 * s), b, Color(0.20, 0.26, 0.38), PLAIN, PLAIN)
+	for k in 3:
+		block(st, c + b * Vector3(0, -0.02, -L * 0.5 - (0.16 + 0.16 * (2 - k)) * s), Vector3((1.5 + 0.25 * (2 - k)) * s, 0.08 * (k + 1), 0.18 * s), b, C_STONE, STONE, STONE)
+	for r in 2:
+		block(st, c + b * Vector3(0, 0, -L * 0.5 - 0.03 - r * 0.03), Vector3((1.35 - r * 0.2) * s, (1.85 - r * 0.12) * s, 0.05), b, wall.lightened(0.05 * (r + 1)), PLAIN, PLAIN)
+	block(st, c + b * Vector3(0, 0, -L * 0.5 - 0.10), Vector3(0.9 * s, 1.5 * s, 0.04), b, Color(0.27, 0.17, 0.11), WOOD, PLAIN)
+	var peak := c + b * Vector3(0, H + W * 0.4, -L * 0.5)
+	block(st, peak, Vector3(0.07 * s, 0.62 * s, 0.07 * s), b, Color(0.90, 0.74, 0.30), PLAIN, PLAIN)
+	block(st, peak + Vector3(0, 0.36 * s, 0), Vector3(0.34 * s, 0.07 * s, 0.07 * s), b, Color(0.90, 0.74, 0.30), PLAIN, PLAIN)
 	# apse
 	cylinder(st, c + b * Vector3(0, 0, L * 0.5), W * 0.42, H * 0.75, 8, wall.darkened(0.05), STONE if not cathedral else BLANK, PI, rot)
 	# bell tower

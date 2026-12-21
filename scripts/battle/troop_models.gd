@@ -356,7 +356,7 @@ static func _rider_weapon(st: Sculpt, w: String, pose: bool) -> void:
 
 static func _camel(st: Sculpt, barded: bool, coat: Color) -> void:
 	st.limb = 7
-	Beasts.quad_into(st, {"h": 1.7, "l": 0.8, "w": 0.32, "t": 0.38, "col": Color(0.74, 0.56, 0.32), "neck": 0.66, "up": 0.62, "head": 0.14, "leg": 0.08, "humps": 2})
+	Beasts.put(st, "camel", 1.10)
 	# a saddle cloth between the humps, and a long cloth for the armoured ones
 	var cy := 1.7 - 0.38 * 0.55
 	Figures.loft(st, [[Vector3(0, cy + 0.34, -0.2), 0.36, 0.22], [Vector3(0, cy + 0.38, 0.0), 0.37, 0.24], [Vector3(0, cy + 0.34, 0.2), 0.36, 0.22]], 8, coat)
@@ -368,7 +368,7 @@ static func _camel(st: Sculpt, barded: bool, coat: Color) -> void:
 
 static func _elephant(st: Sculpt, s: Dictionary) -> void:
 	st.limb = 7
-	Beasts.quad_into(st, {"h": 2.25, "l": 1.2, "w": 0.7, "t": 0.78, "col": Color(0.46, 0.42, 0.4), "neck": 0.28, "up": 0.28, "head": 0.52, "leg": 0.24, "trunk": true, "tusks": true, "ears": 0.55})
+	Beasts.put(st, "elephant")
 	var cy := 2.25 - 0.78 * 0.55
 	# rings of iron on the tusks
 	for sx in [-1.0, 1.0]:
@@ -405,7 +405,7 @@ static func _buffalo(st: Sculpt) -> void:
 	var l := 0.9
 	var t := 0.5
 	var cy := 1.42 - t * 0.55
-	Beasts.quad_into(st, {"h": 1.42, "l": l, "w": 0.38, "t": t, "col": Color(0.24, 0.2, 0.17), "neck": 0.22, "up": -0.1, "head": 0.26, "leg": 0.1, "hump": 0.2})
+	Beasts.put(st, "buffalo", 1.13)
 	var head := Vector3(0, cy + t * 0.3 - 0.1, -l - 0.22)
 	for sx in [-1.0, 1.0]:
 		Figures.loft(st, [[head + Vector3(sx * 0.2, 0.2, 0.1), 0.05, 0.05], [head + Vector3(sx * 0.44, 0.22, 0.0), 0.04, 0.04], [head + Vector3(sx * 0.6, 0.38, -0.08), 0.03, 0.03],

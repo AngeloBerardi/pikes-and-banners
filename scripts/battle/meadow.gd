@@ -52,6 +52,7 @@ func build(w: float, h: float, height_fn: Callable, grass_fn: Callable, palette:
 	if snow < 0.5:
 		var bloom := _material(tex, rect, palette, dryness, snow, true)
 		_patch(flower_mesh(rng), bloom, spacing * 3.4, rng)
+		_butterflies(tex, rect, rng)
 
 func _material(tex: Texture2D, rect: Vector4, palette: Array, dryness: float, snow: float, flower: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -85,6 +86,29 @@ func _patch(mesh: Mesh, mat: ShaderMaterial, spacing: float, rng: RandomNumberGe
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.custom_aabb = AABB(Vector3(-2000, -200, -2000), Vector3(4000, 400, 4000))
 	add_child(mi)
+
+func _butterflies(tex: Texture2D, rect: Vector4, rng: RandomNumberGenerator) -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/butterfly.gdshader")
+	mat.set_shader_parameter("height_tex", tex)
+	mat.set_shader_parameter("height_rect", rect)
+	mat.set_shader_parameter("radius", 20.0)
+	mats.append(mat)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for sx in [-1.0, 1.0]:
+		# a fore wing and a hind wing
+		for w in [[Vector3(0, 0, -0.02), Vector3(sx * 0.13, 0, -0.10), Vector3(sx * 0.12, 0, 0.01)], [Vector3(0, 0, -0.02), Vector3(sx * 0.12, 0, 0.01), Vector3(0, 0, 0.03)],
+				[Vector3(0, 0, 0.0), Vector3(sx * 0.09, 0, 0.02), Vector3(sx * 0.07, 0, 0.09)], [Vector3(0, 0, 0.0), Vector3(sx * 0.07, 0, 0.09), Vector3(0, 0, 0.05)]]:
+			for v: Vector3 in w:
+				st.set_uv(Vector2(sx, absf(v.x) / 0.13))
+				st.set_normal(Vector3.UP)
+				st.add_vertex(v)
+	for v in [Vector3(-0.008, 0, 0.06), Vector3(0.008, 0, 0.06), Vector3(0, 0, -0.07)]:
+		st.set_uv(Vector2.ZERO)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(v)
+	_patch(st.commit(), mat, radius * 2.0 / 5.0, rng)
 
 ## five curved blades
 static func tuft_mesh(rng: RandomNumberGenerator) -> ArrayMesh:

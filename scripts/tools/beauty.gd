@@ -1,6 +1,6 @@
 extends Node
 ## Quick look at the 3D scenes from fixed viewpoints and hours, saved as PNGs.
-## xvfb-run godot --path . --rendering-driver opengl3 -- --beauty=/tmp/b [--only=menu,battle,map,split]
+## xvfb-run godot --path . --rendering-driver opengl3 -- --beauty=/tmp/b [--only=menu,battle,map,split,hours]
 ## `--quality=0..2` picks the preset to measure (default 2). `split` says what each part costs.
 
 var out := "/tmp/beauty"
@@ -461,6 +461,63 @@ func _run() -> void:
 		var nt: Control = await _battle(22.5, 55)
 		await _view(nt, Vector3(nt.sim.W * 0.5, 0, nt.sim.H - 40), 40.0, 0.2)
 		await _snap("battle_night")
+	if "melee" in only:
+		# the thick of the fight, fought in a blink and then looked at from near (--only=melee)
+		var mb: Control = await _battle(15.0, 4217)
+		Settings.drama = false
+		mb._start()
+		mb.intro = 1.0
+		var sm: BattleSim = mb.sim
+		RenderingServer.render_loop_enabled = false
+		var foes: Array = sm.regs.filter(func(r): return r.side == 1 and not r.captain)
+		for r in sm.regs:
+			if r.side == 0 and not r.captain and not r.is_ranged():
+				sm.order_attack(r.id, foes[r.id % foes.size()].id, true)
+		var hot := Vector3.ZERO
+		var most := 0
+		while sm.tick < 900 and most < 22:
+			mb.view.snapshot()
+			sm.step(1)
+			mb.view.update(1.0)
+			most = 0
+			for r in sm.regs:
+				var n := 0
+				var at := Vector2.ZERO
+				for i in r.members:
+					if sm.sst[i] == 0 and sm.tick - sm.satk[i] < 16 and not r.is_ranged():
+						n += 1
+						at += Vector2(sm.sx[i], sm.sy[i])
+				if n > most:
+					most = n
+					hot = Vector3(at.x / n, 0, at.y / n)
+		print("melee at tick ", sm.tick, " with ", most, " men striking")
+		RenderingServer.render_loop_enabled = true
+		mb.speed = 0.4
+		mb.flying = false
+		await _view(mb, hot, 13.0, 0.5)
+		await _snap("melee_near")
+		for k in 5:
+			mb.view.burst(["dust", "smoke", "stone", "spark", "clod"][k], mb.view.world(hot.x + k * 2.0 - 4.0, hot.z + 4.0) + Vector3(0, 0.6, 0))
+		await _view(mb, hot, 13.0, 0.5)
+		await _snap("melee_dust")
+		await _view(mb, hot, 24.0, -0.8)
+		await _snap("melee_mid")
+	if "hours" in only:
+		# the four painted hours (the T key) on one field, close and mid; then the paint finish off
+		var hb: Control = await _battle(13.0, 4217)
+		var hr: Regiment = hb.sim.regs[1]
+		var hc := Vector3(hr.pos.x, 0, hr.pos.y)
+		for h in [[13.0, "noon"], [16.5, "afternoon"], [18.4, "golden"], [19.7, "sunset"]]:
+			hb.view.set_hour(float(h[0]))
+			await _view(hb, hc, 22.0, 0.35)
+			await _snap("hour_%s_near" % h[1])
+			await _view(hb, hc + Vector3(0, 0, -6), 46.0, -0.7)
+			await _snap("hour_%s_mid" % h[1])
+		hb.view.set_hour(13.0)
+		PixelArt.toggle_paint(hb.svc)
+		await _view(hb, hc + Vector3(0, 0, -6), 46.0, -0.7)
+		await _snap("hour_noon_mid_nopaint")
+		PixelArt.toggle_paint(hb.svc)
 	if "extra" in only:
 		seed(5)
 		Game.new_campaign()

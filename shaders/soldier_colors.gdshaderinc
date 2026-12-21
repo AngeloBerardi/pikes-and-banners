@@ -32,7 +32,9 @@ vec3 horse_color(vec3 mark, float id) {
 vec3 man_color(vec3 base, float id, vec3 team_c, vec3 accent_c, inout vec3 vert) {
 	if (base.r > 0.4 && base.g < 0.1 && base.b > 0.4) {
 		// team cloth, a little faded or bright from man to man
-		base = team_c * base.r * (0.9 + 0.2 * h1(id));
+		// (dyed wool, not lacquer: the colour of the arms loses its glare and keeps its hue)
+		vec3 dye = mix(vec3(dot(team_c, vec3(0.3, 0.55, 0.15))), team_c, 0.76);
+		base = (dye * 0.92 + 0.014) * base.r * (0.86 + 0.26 * h1(id));
 	} else if (base.r < 0.1 && base.g > 0.4 && base.b > 0.4) {
 		base = accent_c * base.g;
 	} else if (base.r > 0.6 && base.g > 0.6 && base.b < 0.1) {

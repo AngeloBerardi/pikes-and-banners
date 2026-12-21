@@ -6,8 +6,9 @@ extends Node3D
 const MESHES := ["recruit", "militia", "sword", "rotella", "spear", "pike", "halberd", "mace", "marine", "zweihander", "archer", "javelin", "xbow", "longbow", "handgun", "pavise", "cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "hero", "silverguard", "brokenlance", "arsenal", "thorns", "aurato", "ironpike", "brenta", "forester", "reefman", "bandit", "brigand", "bor_levy", "bor_axes", "bor_hunters", "bor_shields", "bor_skiers", "bor_hearth", "bor_riders", "jarlguard", "bearskins", "greywolves", "ste_herder", "ste_fieldarch", "ste_lightlance", "ste_horsearch", "ste_steppebow", "ste_cataphract", "ste_falcons", "hordeguard", "khaneagles", "mon_levy", "mon_pikes", "mon_xbow", "mon_close", "mon_axes", "mon_heavyxbow", "mon_riders", "ironsquare", "des_levy", "des_dunes", "des_slings", "des_sabres", "des_camels", "des_fire", "des_veiled", "sapphirelances", "sultanbows", "sav_levy", "sav_jav", "sav_runners", "sav_shields", "sav_archers", "sav_lions", "sav_elephants", "livingtowers", "hidewall", "for_levy", "for_blow", "for_bamboo", "for_ambush", "for_vault", "for_panther", "for_buffalo", "templeguard", "poisonmasters", "iso_levy", "iso_marines", "iso_harpoon", "iso_boarders", "iso_bowmen", "iso_corsairs", "iso_guns", "admiralguard", "pearldivers", "hoplites"]
 const S := 1.25   # soldiers a bit larger than life so platoons read at a distance
 const MOUNTED := ["cav", "mxbow", "stradiot", "knight", "gendarme", "captain", "hero", "brenta", "bor_riders", "ste_lightlance", "ste_horsearch", "ste_cataphract", "ste_falcons", "hordeguard", "khaneagles", "mon_riders", "des_camels", "des_veiled", "sapphirelances", "sultanbows", "sav_elephants", "livingtowers", "for_buffalo"]
-const LOD_NEAR := 20.0    # metres from the eye: the full model within, the middle one beyond
-const LOD_MID := 55.0     # and the light one beyond this
+const LOD_NEAR := 16.0    # metres from the eye: the full model within, the middle one beyond
+const LOD_MID := 46.0     # and the light one beyond this
+const INK_FAR := 38.0     # metres from the eye: beyond this no ink line round the figures
 const SHADOWS_OWN := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 var sim: BattleSim
@@ -24,10 +25,14 @@ var phase := PackedFloat32Array()
 var banners: Array = []      # per regiment Node3D
 var rings: Array = []
 var arrows: MultiMeshInstance3D
+var stuck: MultiMeshInstance3D     # arrows planted in the ground (a ring: the oldest gives way)
+var stuck_at := 0
+var stuck_seen := {}                # shots already planted
 var ghost: MeshInstance3D
 var ground: MeshInstance3D
 var ground_mat: ShaderMaterial
 var soldier_mat: ShaderMaterial
+var soldier_far: ShaderMaterial   # the same without the ink line, for far platoons
 var selected := {}           # reg id -> true
 var sun: DirectionalLight3D
 var works: SiegeView        # sieges only
@@ -59,10 +64,12 @@ func build(p_sim: BattleSim) -> void:
 	if not hero_look.is_empty():
 		soldier_mat.set_shader_parameter("accent0", Aspetto.accent(hero_look))
 	soldier_mat.set_shader_parameter("team1", _apart(DB.faction_color(sim.factions[1]), c0))
+	# far platoons (and the shadow casters) skip the ink: a fraction of a pixel there, and half the cost
+	soldier_far = soldier_mat.duplicate()
 	if Settings.outline:
 		var ink := ShaderMaterial.new()
 		ink.shader = load("res://shaders/soldier_ink.gdshader")
-		ink.set_shader_parameter("width", 0.045)
+		ink.set_shader_parameter("width", 0.06)
 		soldier_mat.next_pass = ink
 	slot_of.resize(sim.n)
 	group_of.resize(sim.n)
@@ -91,6 +98,7 @@ func build(p_sim: BattleSim) -> void:
 		if Settings.shadows:
 			g["shade"] = _platoon(g, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
 			(g["shade"] as MultiMeshInstance3D).visible = false
+			(g["shade"] as MultiMeshInstance3D).material_override = soldier_far
 		var b := PackedFloat32Array()
 		b.resize(int(g["count"]) * 20)
 		for q in int(g["count"]):
@@ -134,6 +142,18 @@ func build(p_sim: BattleSim) -> void:
 	amat.vertex_color_use_as_albedo = true
 	arrows.material_override = amat
 	add_child(arrows)
+	# those that have struck the ground stay there, a thicket that tells where the volleys fell
+	var sm := MultiMesh.new()
+	sm.transform_format = MultiMesh.TRANSFORM_3D
+	sm.mesh = am.mesh
+	sm.instance_count = [60, 180, 320][clampi(Settings.quality, 0, 2)]
+	_park(sm, 0, sm.instance_count)
+	stuck = MultiMeshInstance3D.new()
+	stuck.multimesh = sm
+	stuck.extra_cull_margin = 400.0
+	stuck.material_override = amat
+	stuck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(stuck)
 	if sim.siege:
 		_walls()
 	_pools()
@@ -167,7 +187,7 @@ func _platoon(g: Dictionary, casts: GeometryInstance3D.ShadowCastingSetting) -> 
 	m.instance_count = g["count"]
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = m
-	mi.material_override = soldier_mat
+	mi.material_override = soldier_far
 	mi.cast_shadow = casts
 	mi.custom_aabb = AABB(Vector3(-40, -10, -40), Vector3(sim.W + 80, 60, sim.H + 80))
 	add_child(mi)
@@ -257,15 +277,9 @@ func _pools() -> void:
 	var dm := MultiMesh.new()
 	dm.transform_format = MultiMesh.TRANSFORM_3D
 	dm.use_colors = true
-	var dq := SphereMesh.new()
-	dq.radius = 0.5
-	dq.height = 0.9
-	dq.radial_segments = 6
-	dq.rings = 3
-	var dmat := StandardMaterial3D.new()
-	dmat.vertex_color_use_as_albedo = true
-	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var dq := QuadMesh.new()
+	var dmat := ShaderMaterial.new()
+	dmat.shader = load("res://shaders/puff.gdshader")
 	dq.material = dmat
 	dm.mesh = dq
 	dm.instance_count = 420
@@ -307,6 +321,14 @@ func burst(kind: String, at: Vector3) -> void:
 	var stone := Color(0.62, 0.57, 0.48, 1.0)
 	var wood := Color(0.42, 0.28, 0.17, 1.0)
 	match kind:
+		"spark":
+			# steel on steel
+			for q in 5:
+				_mote(at + _rand_v(0.15, 0.9, 1.4), _rand_v(2.2, 0.5, 2.6), randf_range(0.16, 0.34), 0.12, 0.03, Color(1.0, randf_range(0.78, 0.95), 0.45, 1.0), 9.0)
+		"clod":
+			# turf thrown up by the hooves
+			for q in 3:
+				_mote(at + _rand_v(0.4, 0.0, 0.2), _rand_v(1.4, 1.2, 3.2), 0.8, 0.16, 0.13, Color(0.44, 0.33, 0.20, 1.0) if q < 2 else Color(0.40, 0.52, 0.22, 1.0), 9.0)
 		"dust":
 			_mote(at, _rand_v(0.3, 0.4, 0.9), 1.2, 0.5, 2.2, earth)
 		"smoke":
@@ -373,7 +395,7 @@ static func _apart(theirs: Color, ours: Color) -> Color:
 func _tinted_flag(side: int) -> ArrayMesh:
 	var col: Color = soldier_mat.get_shader_parameter("team1") if side == 1 else soldier_mat.get_shader_parameter("team0")
 	var m := MeshKit.tint(MeshKit.flag() if side == 1 or hero_look.is_empty() else HeroFigure.flag(hero_look), col)
-	m.surface_set_material(0, MeshKit.material(true, 0.05, 1.0, true))
+	m.surface_set_material(0, MeshKit.material(false, 0.0, 1.0, true))
 	return m
 
 func _environment() -> void:
@@ -387,6 +409,11 @@ func _environment() -> void:
 		if Settings.quality == 0:
 			pr.amount = 160
 		add_child(pr)
+
+## change the hour of the light on a field already built (the T key)
+func set_hour(h: float) -> void:
+	hour = h
+	Look.apply(h, sim.weather, false, sun, world_env.environment if world_env else null)
 
 ## small things that make the air alive: drifting pollen or fireflies, birds wheeling over the field
 func _atmosphere() -> void:
@@ -1069,6 +1096,15 @@ func update(alpha: float) -> void:
 	horse.resize(groups.size())
 	for g in groups.size():
 		horse[g] = 1 if MOUNTED.has(groups[g]["kind"]) else 0
+	# who cheers (the field is won) and who sets his feet for the shock
+	var cheer_side := sim.winner if sim.phase == "over" else -1
+	var bracing: Array = []
+	for r in sim.regs:
+		bracing.append(sim.phase == "battle" and r.order == "hold" and r.kind() != "cav" and not r.is_ranged() and r.mstate != Regiment.M.ROUTING)
+	if styles.size() != groups.size():
+		styles.clear()
+		for G: Dictionary in groups:
+			styles.append(blow_style(G["kind"]))
 	for i in sim.n:
 		var g := group_of[i]
 		var b: PackedFloat32Array = gbuf[g]
@@ -1106,6 +1142,10 @@ func update(alpha: float) -> void:
 		var r: Regiment = sim.regs[sim.sreg[i]]
 		var team := float(r.side) + (2.0 if selected.has(r.id) else 0.0)
 		if st == 1:
+			if _fall(b, o, i, h, x, y, xx, xz, zx, zz, horse[g] == 1, alpha):
+				b[o + 16] = phase[i]; b[o + 19] = team
+				b[o + 18] = 0.0
+				continue
 			if horse[g] == 1:
 				# a fallen horse rolls onto its flank
 				b[o] = 0.0; b[o + 1] = xx * S; b[o + 2] = zx * S; b[o + 3] = x
@@ -1121,10 +1161,16 @@ func update(alpha: float) -> void:
 		b[o] = xx * S; b[o + 1] = 0.0; b[o + 2] = zx * S; b[o + 3] = x
 		b[o + 4] = 0.0; b[o + 5] = S; b[o + 6] = 0.0; b[o + 7] = h
 		b[o + 8] = xz * S; b[o + 9] = 0.0; b[o + 10] = zz * S; b[o + 11] = y
-		var blow := 0.0
-		var since := sim.tick - sim.satk[i]
-		if since >= 0 and since < 6:
-			blow = 1.0 - absf(since - 2.0) / 4.0
+		# the blow: how it is dealt (thrust, slash, great swing, shot) + how far it has gone
+		var style := styles[g]
+		var blow := float(style)
+		var u := (sim.tick - sim.satk[i] + alpha) / (17.0 if style == 3 else 9.0)
+		if u >= 0.0 and u < 1.0:
+			blow += minf(u, 0.99)
+		if cheer_side == r.side:
+			team += 8.0
+		elif bracing[r.id]:
+			team += 4.0
 		var mv := 1.0 if sim.smov[i] == 1 else 0.0
 		if r.run and mv > 0.0:
 			mv = 1.6
@@ -1143,12 +1189,19 @@ func update(alpha: float) -> void:
 		var area := AABB(lows[g] - Vector3(5, 2, 5), highs[g] - lows[g] + Vector3(10, 8, 10))
 		mi.custom_aabb = area
 		var d := eye.distance_to(eye.clamp(area.position, area.end))
-		var want := 0 if d < LOD_NEAR else (1 if d < LOD_MID else 2)
+		var reach := [0.6, 0.85, 1.0][clampi(Settings.quality, 0, 2)] as float
+		# a rider with his horse weighs as much as three men
+		var near := LOD_NEAR * reach * (0.6 if horse[g] == 1 else 1.0)
+		var want := 0 if d < near else (1 if d < LOD_MID * reach else 2)
 		var cur: int = G["lod"]
 		# a little slack, so a platoon on the border does not flicker between two models
-		if want != cur and absf(d - (LOD_NEAR if mini(want, cur) == 0 else LOD_MID)) > 2.5:
+		if want != cur and absf(d - (near if mini(want, cur) == 0 else LOD_MID * reach)) > 1.5:
 			G["lod"] = want
 			mi.multimesh.mesh = _model(G["kind"], want)
+		# the ink line only where it can be told from the figure
+		var inked: bool = int(G["lod"]) < 2 and d < (INK_FAR if Settings.quality > 1 else INK_FAR * 0.7)
+		if inked != (mi.material_override == soldier_mat):
+			mi.material_override = soldier_mat if inked else soldier_far
 		mi.multimesh.buffer = gbuf[g]
 		var own := shade == null or int(G["lod"]) == 2
 		mi.cast_shadow = SHADOWS_OWN if own and Settings.shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1183,6 +1236,46 @@ func update(alpha: float) -> void:
 	_update_arrows()
 	_puffs()
 
+var styles := PackedInt32Array()
+
+## how the men of a model strike: 0 thrust, 1 slash, 2 a great swing, 3 shoot and load
+static func blow_style(kind: String) -> int:
+	match kind:
+		"archer", "longbow", "xbow", "pavise", "mxbow", "handgun", "arsenal", "aurato", "brenta", "forester", "brigand", "javelin": return 3
+		"halberd", "mace", "zweihander", "silverguard", "brokenlance", "thorns", "bandit": return 2
+		"sword", "rotella", "marine", "captain", "hero": return 1
+	var w := str((TroopSpecs.SPECS.get(kind, {}) as Dictionary).get("weapon", ""))
+	for part in ["bow", "gun", "sling", "pipe", "pot", "javelin", "throw", "harpoon"]:
+		if part in w:
+			return 3
+	for part in ["axe", "halberd", "club", "crook"]:
+		if part in w:
+			return 2
+	for part in ["sword", "scimitar", "machete", "claws"]:
+		if part in w:
+			return 1
+	return 0
+
+## a man falls: backwards, on his face or on his side, in a little more than half a second; a horse
+## rolls on its flank. True while he is falling (his place in the buffer is written here).
+func _fall(b: PackedFloat32Array, o: int, i: int, h: float, x: float, y: float, xx: float, xz: float, zx: float, zz: float, horse: bool, alpha: float) -> bool:
+	var u := (sim.tick - sim.sdie[i] + alpha) * 0.1 / (0.85 if horse else 0.6)
+	if sim.sdie[i] < 0 or u >= 1.0:
+		b[o + 17] = -1.0
+		return false
+	# he gathers speed, strikes the ground and settles
+	var k := clampf(u * 1.18, 0.0, 1.0)
+	var e := k * k
+	if u > 0.85:
+		e = 1.0 - 0.06 * sin((u - 0.85) / 0.15 * PI)
+	var yaw := Basis(Vector3(xx, 0, xz), Vector3.UP, Vector3(zx, 0, zz))
+	var bs := yaw * (Basis(Vector3.BACK, -e * PI * 0.5) if horse else Basis(Vector3.RIGHT, e * PI * 0.5)) * S
+	b[o] = bs.x.x; b[o + 1] = bs.y.x; b[o + 2] = bs.z.x; b[o + 3] = x
+	b[o + 4] = bs.x.y; b[o + 5] = bs.y.y; b[o + 6] = bs.z.y; b[o + 7] = h + (0.32 if horse else 0.12) * e
+	b[o + 8] = bs.x.z; b[o + 9] = bs.y.z; b[o + 10] = bs.z.z; b[o + 11] = y
+	b[o + 17] = -clampf(u, 0.02, 1.0)
+	return true
+
 ## kick up dust where the fighting is thick and where horses run, and move every mote in the air
 func _puffs() -> void:
 	var dt := get_process_delta_time()
@@ -1195,7 +1288,13 @@ func _puffs() -> void:
 				continue
 			var r: Regiment = sim.regs[sim.sreg[i]]
 			if sim.tick - sim.satk[i] < 3 or (r.kind() == "cav" and sim.smov[i] == 1 and r.run):
-				burst("dust", world(sim.sx[i], sim.sy[i]) + Vector3(randf_range(-0.5, 0.5), 0.3, randf_range(-0.5, 0.5)))
+				var spot := world(sim.sx[i], sim.sy[i])
+				burst("dust", spot + Vector3(randf_range(-0.5, 0.5), 0.3, randf_range(-0.5, 0.5)))
+				if spot.distance_squared_to(eye) < 3600.0:
+					if r.kind() == "cav" and sim.smov[i] == 1:
+						burst("clod", spot)
+					elif not r.is_ranged() and randf() < 0.5:
+						burst("spark", spot + Vector3(sim.sfx[i], 0, sim.sfy[i]) * 0.8)
 	var m := fx.multimesh
 	var keep: Array = []
 	var n := 0
@@ -1212,7 +1311,8 @@ func _puffs() -> void:
 		p[0] += vel * dt
 		var sc := lerpf(p[4], p[5], sqrt(u))
 		var col: Color = p[6]
-		col.a *= 1.0 - u * u
+		if col.a < 0.93:
+			col.a *= 1.0 - u * u
 		m.set_instance_transform(n, Transform3D(Basis().scaled(Vector3(sc, sc * 0.8, sc)), p[0]))
 		m.set_instance_color(n, col)
 		n += 1
@@ -1288,8 +1388,19 @@ func _update_arrows() -> void:
 			size = Vector3(2.4, 2.4, 2.0)
 		elif kind == "bolt":
 			size = Vector3(1.2, 1.2, 0.7)
-		m.set_instance_transform(k, Transform3D(Basis.looking_at(dir.normalized(), Vector3.UP) * Basis.from_scale(size), p))
+		var flying := Transform3D(Basis.looking_at(dir.normalized(), Vector3.UP) * Basis.from_scale(size), p)
+		m.set_instance_transform(k, flying)
 		k += 1
+		if u > 0.93 and seg < 0 and kind != "bigbolt":
+			var key := hash([s[8], s[4], s[5], s[6], s[7]])
+			if not stuck_seen.has(key):
+				stuck_seen[key] = true
+				var tilt := (b - a).normalized() + Vector3(0, -0.75, 0)
+				var rest := world(b.x + randf_range(-0.6, 0.6), b.z + randf_range(-0.6, 0.6))
+				stuck.multimesh.set_instance_transform(stuck_at, Transform3D(Basis.looking_at(tilt.normalized(), Vector3.UP) * Basis.from_scale(size), rest - tilt.normalized() * 0.34))
+				stuck_at = (stuck_at + 1) % stuck.multimesh.instance_count
+				if stuck_seen.size() > 4000:
+					stuck_seen.clear()
 	_park(m, k, arrows_used)
 	arrows_used = k
 	_park(rm, q, rocks_used)

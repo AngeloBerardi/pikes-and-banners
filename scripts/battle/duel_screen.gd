@@ -601,7 +601,7 @@ func _crowd_move(delta: float) -> void:
 		for i in data.size():
 			var c: Color = data[i]
 			var keen := clampf(cheer * (0.6 + c.r * 0.8), 0.0, 1.0)
-			mm.set_instance_custom_data(i, Color(c.r, 0.05 + keen * 1.1, keen * 0.7, c.a))
+			mm.set_instance_custom_data(i, Color(c.r, 0.0, 0.0, c.a + (8.0 if keen > 0.12 else 0.0)))
 
 # ---------------------------------------------------------------- the painted layer
 func _screen_of(p: Vector3) -> Vector2:

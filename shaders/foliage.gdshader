@@ -1,9 +1,9 @@
 shader_type spatial;
 render_mode cull_disabled, ambient_light_disabled, specular_disabled;
-#define AIR_EDGE 0.06
-#define AIR_SOFT 0.2
-#define AIR_RIM 0.28
-#define AIR_TRANS 0.3
+#define AIR_EDGE 0.04
+#define AIR_SOFT 0.16
+#define AIR_RIM 0.22
+#define AIR_TRANS 0.24
 #include "res://shaders/air.gdshaderinc"
 // Trees, bushes, crops and stones drawn with MultiMesh. Crowns are made of leaf cards that always
 // face the camera, lit with the rounded normal of the whole crown, so a tree reads as a few soft
@@ -26,6 +26,8 @@ uniform float snow = 0.0;
 varying vec3 col;
 varying vec3 card_uv;   // atlas uv, 1 if a card
 varying float ao;
+varying vec3 rest_p;
+varying float woody;
 
 void vertex() {
 	vec3 c = COLOR.rgb;
@@ -36,6 +38,8 @@ void vertex() {
 	tinted = mix(tinted, autumn * (lum * 1.9 + 0.1), green * clamp(ic.r * 0.5 + dryness, 0.0, 1.0));
 	col = mix(c, tinted, max(green, 0.3));
 	ao = UV.x;
+	rest_p = VERTEX;
+	woody = step(0.001, UV.y);
 	mat3 m = mat3(MODEL_MATRIX);
 	float sc = max(length(m[0]), 0.001);
 	// a tree standing on a platoon, or right in the line of sight, draws itself into the ground
@@ -98,12 +102,15 @@ void fragment() {
 			if (tex.a < 0.45) {
 				discard;
 			}
-			c *= 0.35 + tex.r * 0.8;
+			// a painted crown: the leaf shape gives the edge, not a speckle inside
+			c *= 0.78 + tex.r * 0.3;
 		}
-		// deep and cool inside the crown, warm and light on top
-		c *= mix(0.5, 1.12, ao);
-		c = mix(c, c * vec3(1.22, 1.12, 0.72), smoothstep(0.72, 1.0, ao) * 0.6);
-		c = mix(c, c * vec3(0.78, 0.96, 1.25), smoothstep(0.62, 0.3, ao) * 0.6);
+		// rounded masses of leaves in a few flat tones: a deep cool heart, the body of the crown,
+		// and a warm light cap on top
+		float tone = smoothstep(0.30, 0.38, ao) * 0.55 + smoothstep(0.70, 0.78, ao) * 0.45;
+		c *= mix(0.58, 1.1, tone);
+		c = mix(c, c * vec3(1.18, 1.1, 0.74), smoothstep(0.74, 0.82, ao) * 0.55);
+		c = mix(c, c * vec3(0.76, 0.94, 1.22), (1.0 - smoothstep(0.30, 0.38, ao)) * 0.6);
 		c = mix(c, vec3(0.8, 0.86, 0.94), snow * smoothstep(0.55, 0.95, ao));
 		// never in the way: leaves right before the lens thin out
 		if (PROJECTION_MATRIX[3][3] == 0.0) {
@@ -112,6 +119,24 @@ void fragment() {
 			}
 		}
 	} else {
+		float close = 1.0 - smoothstep(18.0, 46.0, -VERTEX.z);
+		float up = clamp((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
+		if (woody > 0.5) {
+			// bark: long furrows; on the birch, dark scars across a pale skin
+			float around = atan(rest_p.x, rest_p.z);
+			float pale = smoothstep(0.42, 0.60, min(col.r, min(col.g, col.b)));
+			float furrow = texture(noise_tex, vec2(around * 0.32, rest_p.y * 0.035)).g;
+			float scar = smoothstep(0.62, 0.70, texture(noise_tex, vec2(around * 0.06, rest_p.y * 0.42)).b);
+			c *= mix(1.0, mix(0.62 + 0.76 * furrow, 1.0 - 0.72 * scar, pale), close);
+			c = mix(c, vec3(0.16, 0.24, 0.05), smoothstep(1.1, 0.0, rest_p.y) * smoothstep(0.45, 0.6, furrow) * 0.55 * close);
+		} else {
+			// stone: patches of lichen, a darker foot, a pale worn crown
+			float blot = texture(noise_tex, rest_p.xz * 0.23 + rest_p.y * 0.17).r;
+			float lich = smoothstep(0.60, 0.66, texture(noise_tex, rest_p.zx * 0.37 + rest_p.y * 0.21 + 0.4).g);
+			c *= mix(1.0, 0.78 + 0.44 * blot, close);
+			c = mix(c, vec3(0.42, 0.40, 0.20), lich * 0.45 * close * (0.3 + 0.7 * up));
+			c *= 0.88 + 0.22 * up;
+		}
 		c = mix(c, vec3(0.8, 0.86, 0.94), snow * 0.5 * clamp(dot(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.0, 1.0));
 	}
 	ALBEDO = c;
