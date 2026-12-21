@@ -60,7 +60,7 @@ static func battle(b: Control) -> Guide:
 			"enter": func(): b.sel = [],
 			"target": func() -> Rect2: return card.call(spears),
 			"done": func() -> bool: return b.sel.has(spears)},
-		{"title": "Schierarli", "text": "Tocca il terreno per mandare lì i Lancieri. Se trascini il dito disegni la linea: la lunghezza è il fronte.",
+		{"title": "Schierarli", "text": "Tocca il terreno per mandare lì i Lancieri, o trascinali. Se trascini il dito sul vuoto disegni la linea: la lunghezza è il fronte.",
 			"enter": func(): mem["s"] = sim.regs[spears].pos,
 			"done": func() -> bool: return (sim.regs[spears].pos as Vector2).distance_to(mem["s"]) > 3.0},
 		{"title": "Alla battaglia", "text": "Quando lo schieramento ti piace, dai il segnale.",

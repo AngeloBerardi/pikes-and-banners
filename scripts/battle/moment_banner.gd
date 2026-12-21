@@ -44,17 +44,17 @@ func _draw() -> void:
 	draw_line(Vector2(x0 + 40, 6), Vector2(x0 + w - 40, 6), Color(tint, 0.35 * a), 1.5)
 	draw_line(Vector2(x0 + 40, h - 6), Vector2(x0 + w - 40, h - 6), Color(tint, 0.35 * a), 1.5)
 	var f := get_theme_default_font()
-	var big := 34
+	var big := 24
 	var tx := title.to_upper()
 	var tw := f.get_string_size(tx, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x
 	var gx := 0.0
 	if glyph != "":
-		gx = 44.0
+		gx = 34.0
 	var left := (size.x - tw - gx) * 0.5
 	if glyph != "":
-		Glyph.paint(self, glyph, Vector2(left, h * 0.5 - 24 - (8 if line != "" else 0)), 34.0, Color(tint, a))
-	var ty := h * 0.5 + 10 - (9 if line != "" else 0)
+		Glyph.paint(self, glyph, Vector2(left, h * 0.5 - 14 - (9 if line != "" else 0)), 26.0, Color(tint, a))
+	var ty := h * 0.5 + 8 - (9 if line != "" else 0)
 	draw_string_outline(f, Vector2(left + gx, ty), tx, HORIZONTAL_ALIGNMENT_LEFT, -1, big, 6, Color(0, 0, 0, 0.8 * a))
 	draw_string(f, Vector2(left + gx, ty), tx, HORIZONTAL_ALIGNMENT_LEFT, -1, big, Color(tint.lightened(0.25), a))
 	if line != "":
-		draw_string(f, Vector2(0, h - 13), line, HORIZONTAL_ALIGNMENT_CENTER, size.x, 17, Color(0.93, 0.88, 0.78, 0.92 * a))
+		draw_string(f, Vector2(0, h - 10), line, HORIZONTAL_ALIGNMENT_CENTER, size.x, 14, Color(0.93, 0.88, 0.78, 0.92 * a))

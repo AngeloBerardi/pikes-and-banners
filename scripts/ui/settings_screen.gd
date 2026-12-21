@@ -38,13 +38,13 @@ func _ready() -> void:
 	var ls := Control.new()
 	ls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lh.add_child(ls)
-	for row in [["press", "Con pressione lunga"], ["drag", "Trascinando subito"]]:
+	for row in [["drag", "Trascinando subito"], ["press", "Con pressione lunga"]]:
 		var lk: String = row[0]
 		lh.add_child(UI.pill(L.t(row[1]), func():
 			Settings.line_mode = lk
 			Game.goto("settings"), Settings.line_mode == lk, 200, 48))
 	v.add_child(lh)
-	v.add_child(UI.wrap(L.t("Con la pressione lunga un dito sul vuoto sposta la visuale anche con reparti scelti: per disegnare la linea tieni premuto un attimo, poi trascina."), 16, UI.MUTED))
+	v.add_child(UI.wrap(L.t("Trascinando subito, un dito sul vuoto disegna la linea dei reparti scelti e due dita spostano la visuale. Con la pressione lunga un dito sposta la visuale, e la linea parte dopo un attimo."), 16, UI.MUTED))
 	_toggle(L.t("Rallenta il tempo mentre dai ordini"), Settings.slow_orders, func(x): Settings.slow_orders = x)
 	_toggle(L.t("Rallentatore nei grandi momenti della battaglia"), Settings.drama, func(x): Settings.drama = x)
 	if OS.has_feature("web") or not OS.has_feature("mobile"):

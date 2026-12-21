@@ -3,20 +3,49 @@ extends Control
 ## Platoon card in the battle bar: icon, men, morale and (for shooters) arrows. Tap = select.
 
 signal tapped(id: int)
+signal carried(id: int, at: Vector2, phase: int)     # pulled out of the strip: 0 begins, 1 moves, 2 dropped
+signal scrolled(dx: float)
+
+const KINDS := {-2: "foot", -3: "archer", -4: "cav"}
+const MORE := -5             # not a platoon: "choose more than one"
 
 var sim: BattleSim
 var reg_id := -1     # -1 = "all"
 var selected := false
 var last_alive := -1
 var hit_t := -9999
+var _from := Vector2.ZERO
+var _mode := ""              # press | carry | scroll
 
 func _init() -> void:
 	custom_minimum_size = Vector2(80, 92)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
+## the mouse reaches here as a finger too (emulate_touch_from_mouse): listening to both would count
+## every tap twice, and a double tap means "all of its kind"
 func _gui_input(e: InputEvent) -> void:
-	if (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventScreenTouch and e.pressed):
-		tapped.emit(reg_id)
+	if e is InputEventScreenTouch and e.index == 0:
+		var at: Vector2 = get_global_transform() * e.position
+		if e.pressed:
+			_from = at
+			_mode = "press"
+		else:
+			if _mode == "press":
+				tapped.emit(reg_id)
+			elif _mode == "carry":
+				carried.emit(reg_id, at, 2)
+			_mode = ""
+		accept_event()
+	elif e is InputEventScreenDrag and e.index == 0 and _mode != "":
+		var at: Vector2 = get_global_transform() * e.position
+		if _mode == "press" and at.distance_to(_from) > 16.0:
+			_mode = "carry" if _from.y - at.y > absf(at.x - _from.x) * 0.6 and reg_id != MORE else "scroll"
+			if _mode == "carry":
+				carried.emit(reg_id, at, 0)
+		elif _mode == "carry":
+			carried.emit(reg_id, at, 1)
+		if _mode == "scroll":
+			scrolled.emit(e.relative.x)
 		accept_event()
 
 func _process(_d: float) -> void:
@@ -24,8 +53,6 @@ func _process(_d: float) -> void:
 
 func _draw() -> void:
 	var r: Regiment = sim.regs[reg_id] if reg_id >= 0 else null
-	if r == null:
-		custom_minimum_size = Vector2(80, 92)
 	var bg := UI.WOOD_L
 	var border := UI.BRASS if selected else UI.BRASS_D
 	if r != null:
@@ -36,10 +63,10 @@ func _draw() -> void:
 	draw_style_box(UI.sb(bg, border, 3 if selected else 2, 4, 0), Rect2(Vector2.ZERO, size))
 	var f := get_theme_default_font()
 	if r == null:
-		var g: String = {-1: "flag", -2: "spear", -3: "bow", -4: "horse"}.get(reg_id, "flag")
-		var tx: String = {-1: "Tutti", -2: "Fanti", -3: "Tiratori", -4: "Cavalli"}.get(reg_id, "")
-		_glyph(g, Rect2(17, 10, 46, 46))
-		draw_string(f, Vector2(0, 78), L.t(tx), HORIZONTAL_ALIGNMENT_CENTER, size.x, 17, UI.PARCH)
+		var g: String = {-1: "flag", -2: "spear", -3: "bow", -4: "horse", MORE: "plus"}.get(reg_id, "flag")
+		var tx: String = {-1: "Tutti", -2: "Fanti", -3: "Tiratori", -4: "Cavalli", MORE: "Più reparti"}.get(reg_id, "")
+		_glyph(g, Rect2((size.x - 40) * 0.5, 12, 40, 40))
+		TouchKey.fit_text(self, L.t(tx), Vector2(3, 76), size.x - 6, 16, UI.PARCH)
 		return
 	var team := DB.faction_color(sim.factions[r.side])
 	draw_rect(Rect2(6, 6, size.x - 12, 6), team)

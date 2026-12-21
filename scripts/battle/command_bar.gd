@@ -52,7 +52,7 @@ func refresh() -> void:
 	for ab in abs:
 		var data: Dictionary = DB.ABILITIES[ab]
 		var ids: Array = abs[ab]
-		var b := TouchKey.make(data["icon"], L.t(data["name"]) if few else "", Vector2(160 if few else 64, 56))
+		var b := TouchKey.make(data["icon"], L.t(data["name"]) if few else "", Vector2(160 if few else 64, 64))
 		b.tooltip_text = L.t(data["name"])
 		b.name = "ab_" + ab
 		if ids.size() > 1:
@@ -74,7 +74,7 @@ func refresh() -> void:
 				screen._toast(L.t(data["name"]) + ": " + L.t(data["desc"])))
 		add_child(b)
 	if defending:
-		var oil := TouchKey.make("cauldron", L.t("Olio bollente") if few else "", Vector2(160 if few else 64, 56))
+		var oil := TouchKey.make("cauldron", L.t("Olio bollente") if few else "", Vector2(160 if few else 64, 64))
 		oil.tooltip_text = L.t("Olio bollente")
 		oil.name = "oil"
 		oil.wait = func() -> float: return float(sim.oil_cd) / 220.0
@@ -84,21 +84,21 @@ func refresh() -> void:
 				screen._toast(L.t("L'olio non è pronto") if sim.oil > 0 else L.t("L'olio è finito")))
 		add_child(oil)
 		if sim.gate_hp > 0.0:
-			var gate := TouchKey.make("door", L.t("Sortita") if few else "", Vector2(150 if few else 64, 56))
+			var gate := TouchKey.make("door", L.t("Sortita") if few else "", Vector2(150 if few else 64, 64))
 			gate.tooltip_text = L.t("Sortita")
 			gate.set_meta("few", few)
 			gate.name = "gate"
 			gate.down.connect(func(): sim.open_gate(not sim.gate_open))
 			add_child(gate)
 	if aim:
-		var free := TouchKey.make("target", L.t("Mira libera") if few else "", Vector2(150 if few else 64, 56))
+		var free := TouchKey.make("target", L.t("Mira libera") if few else "", Vector2(150 if few else 64, 64))
 		free.tooltip_text = L.t("Mira libera")
 		free.down.connect(func():
 			for id in _throwers():
 				sim.regs[id].aim = {}
 			screen._toast(L.t("Le macchine scelgono da sole il bersaglio")))
 		add_child(free)
-		if few:
+		if few and abs.is_empty():
 			_note = UI.label(L.t("Tocca le mura o un nemico per bersagliarlo"), 15, UI.PARCH)
 			_note.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 			_note.add_theme_constant_override("outline_size", 5)

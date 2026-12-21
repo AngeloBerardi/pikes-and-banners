@@ -488,8 +488,8 @@ func deploy_zone(side: int) -> Rect2:
 		return Rect2(12, wall_y - 46, W - 24, 45) if out > 0.0 else Rect2(12, wall_y + 1, W - 24, 45)
 	# the two zones face each other across about ninety metres: the first arrows fly at once
 	if side == 0:
-		return Rect2(12, H - 92, W - 24, 56)
-	return Rect2(12, 36, W - 24, 56)
+		return Rect2(4, H - 92, W - 8, 90)          # all your own side of the field, down to the edge
+	return Rect2(4, 2, W - 8, 90)
 
 ## ready-made lines of battle for the open field; "classico" is the automatic one
 const PRESETS := ["classico", "tenaglia", "destra", "sinistra", "profondita"]
@@ -513,7 +513,7 @@ func preset_deploy(side: int, name: String) -> void:
 		return
 	var z := deploy_zone(side)
 	var fwd := Vector2(0, -1) if side == 0 else Vector2(0, 1)
-	var front_y := z.position.y + z.size.y - 22.0 if side == 0 else z.position.y + 22.0
+	var front_y := z.position.y + 18.0 if side == 0 else z.end.y - 18.0
 	var heavy: Array = []
 	var light: Array = []
 	var arc: Array = []
@@ -683,11 +683,22 @@ func _deploy_defenders(inf: Array, arc: Array, cav: Array, eng: Array, fwd: Vect
 	if captain_reg[def_side] >= 0:
 		_place(regs[captain_reg[def_side]], Vector2(W * 0.5, wall_y - out * 30.0), fwd)
 
-func _place(r: Regiment, p: Vector2, f: Vector2) -> void:
+## the nearest place to p (the middle of the front) where the whole platoon, turned as f says, is in the zone
+func deploy_fit(r: Regiment, p: Vector2, f: Vector2) -> Vector2:
 	var z := deploy_zone(r.side)
-	var hw := minf(r.front_width() * 0.5, z.size.x * 0.5)
-	p.x = clampf(p.x, z.position.x + hw, z.end.x - hw)
-	p.y = clampf(p.y, z.position.y, z.end.y)
+	f = f.normalized()
+	var half := Vector2(-f.y, f.x).abs() * r.front_width() * 0.5
+	var back := -f * r.depth()
+	if siege and r.side == def_side:
+		back.y = 0.0                                # on the walls the depth of the ranks does not count
+	var lo := z.position + half - back.min(Vector2.ZERO)
+	var hi := z.end - half - back.max(Vector2.ZERO)
+	p.x = clampf(p.x, lo.x, hi.x) if lo.x <= hi.x else (lo.x + hi.x) * 0.5
+	p.y = clampf(p.y, lo.y, hi.y) if lo.y <= hi.y else (lo.y + hi.y) * 0.5
+	return p
+
+func _place(r: Regiment, p: Vector2, f: Vector2) -> void:
+	p = deploy_fit(r, p, f)
 	if _plan != null:
 		_plan[r.id] = [p, f.normalized()]      # only drawing the plan: nobody moves
 		return
@@ -845,6 +856,19 @@ func order_form(ri: int, f: String) -> void:
 	var r := regs[ri]
 	r.form = f
 	r.loose = f == "sparsa"
+	if phase == "deploy":
+		_place(r, r.pos, r.face)
+
+## a wider or a narrower front, by files; the ring, the wedge and the column go back to a line
+func order_width(ri: int, files: int) -> void:
+	var r := regs[ri]
+	if not r.is_active() or r.machine != "" or r.captain:
+		return
+	if r.form in ["cerchio", "quadrato", "cuneo", "colonna"]:
+		r.form = "linea"
+	r.width = clampi(files, 2, maxi(2, r.alive))
+	if phase == "deploy":
+		_place(r, r.pos, r.face)
 
 ## move the platoon some metres toward (or away from) the nearest enemy
 func order_advance(ri: int, metres: float) -> void:

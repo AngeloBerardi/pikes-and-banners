@@ -1,6 +1,6 @@
 extends Node
 ## The battle interface in its states: deployment, platoons chosen, the captain in person, a siege
-## from both sides.  xvfb-run godot --path . --rendering-driver opengl3 -- --hud=/tmp/hud
+## from both sides.  xvfb-run godot --path . --rendering-driver opengl3 -- --hud=/tmp/hud [--only=field|siege]
 
 var out := "/tmp/hud"
 
@@ -10,6 +10,7 @@ func _ready() -> void:
 	Settings.shadows = true
 	Settings.pixel_art = false
 	Settings.crashed = false
+	Settings.controls = "touch"          # the phone; with the mouse a click on nothing lets go of the choice
 	_run.call_deferred()
 
 func _frames(n: int) -> void:
@@ -52,27 +53,38 @@ func _run() -> void:
 		if a.begins_with("--look="):
 			field["hero_look"] = Aspetto.random(int(a.substr(7)))
 			DB.player_color = Aspetto.colour(field["hero_look"])
-	var b := await _open(field)
-	await _shot("1_schieramento")
-	b.sim.start()
-	await _until(b, 40)
-	b._on_card(-1)
-	var c: Regiment = b.sim.regs[b.sel[0]]
-	b.pivot = Vector3(c.pos.x + 12.0, 0, c.pos.y - 12.0)
-	b.dist = 70.0
-	await _shot("2_abilita")
-	for id in b.sel:
-		b.sim.use_ability(id)
-	await _shot("3_usate")
-	b._set_direct(true)
-	await _until(b, 120)
-	b.sim.direct_block(true)
-	await _shot("4_capitano")
-	var cap: Regiment = b.sim.regs.filter(func(r): return r.side == 0 and r.type == "captain")[0]
-	b.pivot = Vector3(cap.pos.x, 0, cap.pos.y)
-	b.dist = 16.0
-	b._cam_update()
-	await _shot("4b_capitano_vicino")
+	var b: Control
+	if not OS.get_cmdline_user_args().has("--only=siege"):
+		b = await _open(field)
+		await _shot("1_schieramento")
+		b._on_card(b._mine()[1])
+		await _shot("1b_scelto")
+		for y in [150, 170, 190, 210, 230]:
+			print("riga ", y, " a schermo ", PixelArt.to_screen(b.svc, b.cam.unproject_position(b.view.world(120, y))))
+		b.sim.start()
+		await _until(b, 40)
+		b._on_card(-1)
+		var c: Regiment = b.sim.regs[b.sel[0]]
+		b.pivot = Vector3(c.pos.x + 12.0, 0, c.pos.y - 12.0)
+		b.dist = 70.0
+		await _shot("2_abilita")
+		if OS.get_cmdline_user_args().has("--only=field"):
+			b.moment.show_moment("Fianco preso!", "Gli Spadaccini colpiscono di lato", UI.BRASS, "swords")
+			await _shot("2b_momento")
+			get_tree().quit()
+			return
+		for id in b.sel:
+			b.sim.use_ability(id)
+		await _shot("3_usate")
+		b._set_direct(true)
+		await _until(b, 120)
+		b.sim.direct_block(true)
+		await _shot("4_capitano")
+		var cap: Regiment = b.sim.regs.filter(func(r): return r.side == 0 and r.type == "captain")[0]
+		b.pivot = Vector3(cap.pos.x, 0, cap.pos.y)
+		b.dist = 16.0
+		b._cam_update()
+		await _shot("4b_capitano_vicino")
 	var eng := {"ladders": 2, "ram": 1, "catapult": 2, "trebuchet": 1}
 	var siege := {"biome": "green", "seed": 33, "max_per_side": 220, "hour": 15.0, "siege": 1, "walls": 2, "def_side": 1,
 		"engines": eng, "def_engines": {"ballista": 1, "oil": 3},
