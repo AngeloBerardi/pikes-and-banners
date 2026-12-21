@@ -70,8 +70,16 @@ void fragment() {
 		b /= 6.0;
 		c = 1.0 - (1.0 - c) * (1.0 - b * bloom);
 	}
+	// no pigment is pure: the more a colour screams the more it is mixed back, and a green that
+	// is only green takes a little of the earth and of the sky
+	float hi = max(c.r, max(c.g, c.b));
+	float lo = min(c.r, min(c.g, c.b));
+	float raw = hi - lo;
+	c = mix(c, vec3(luma(c)), smoothstep(0.42, 0.95, raw) * 0.34);
+	float leaf = max(0.0, c.g - max(c.r, c.b));
+	c += vec3(0.10, -0.20, 0.16) * leaf;
 	float l = luma(c);
-	c = mix(vec3(l), c, 1.07);
+	c = mix(vec3(l), c, 1.04);
 	c *= mix(vec3(0.97, 1.0, 1.05), vec3(1.03, 1.01, 0.97), smoothstep(0.25, 0.75, l));
 	c = mix(c, c * c * (3.0 - 2.0 * c), 0.18);
 	float v = length((UV - 0.5) * vec2(1.0, 0.85));

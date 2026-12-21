@@ -25,7 +25,8 @@ static func _finish(src: ArrayMesh, look: Dictionary) -> ArrayMesh:
 			c = team * c.r
 		elif c.r < 0.1 and c.g > 0.4 and c.b > 0.4:
 			c = trim * c.g
-		c.a = 0.5
+		# final colours keep their material too, in the same steps below one half
+		c.a = 0.502 - (1.0 - c.a) if c.a > 0.9 else 0.502
 		cols[k] = c
 	arr[Mesh.ARRAY_COLOR] = cols
 	var m := ArrayMesh.new()
@@ -217,6 +218,8 @@ static func _chest(st: Sculpt, look: Dictionary, y0: float, y1: float, z: float)
 	var trunk := [[at.call(0.0), 0.188, 0.134], [at.call(0.28), 0.176, 0.126], [at.call(0.54, -0.004), 0.208, 0.150],
 		[at.call(0.78, -0.004), 0.238, 0.160], [at.call(0.93, 0.004), 0.232, 0.142], [at.call(1.02, 0.008), 0.150, 0.104], [at.call(1.065, 0.008), 0.070, 0.070]]
 	Figures.loft(st, trunk, 16, coat)
+	# the skirts of the surcoat, in folds, with a border of his second colour
+	Figures.skirt(st, Vector3(0, y0 - 0.8, z), [[0.97, 0.192, 0.140], [0.86, 0.232, 0.178], [0.80 if st.mounted else 0.64, 0.262 if st.mounted else 0.288, 0.206 if st.mounted else 0.238]], coat, trim, 9, 0.10, 0.07)
 	match armour:
 		0:
 			# a padded jerkin laced down the front, a leather yoke over the shoulders
@@ -325,7 +328,7 @@ static func _torso_standing(st: Sculpt, look: Dictionary) -> void:
 static func foot(look: Dictionary, pose := true) -> ArrayMesh:
 	var st := Figures._st()
 	var plate := int(look["armour"]) == 3
-	Figures.legs(st, STEEL.darkened(0.08) if plate else HOSE)
+	Figures.legs(st, HOSE, BOOT, STEEL.darkened(0.05) if plate else Color(0, 0, 0, 0))
 	_torso_standing(st, look)
 	_arm(st, look, Vector3(0.262, 1.385, 0.0), Vector3(0.33, 1.13, 0.02), Vector3(0.31, 1.0, -0.2), ARM)
 	Figures.blade(st, pose, 0.92, 0.032, Vector3(0.31, 1.0, -0.22), GOLD)
@@ -363,18 +366,42 @@ static func rider(look: Dictionary, pose := true) -> ArrayMesh:
 	return _finish(st.commit(), look)
 
 ## the company's banner: its colour, its arms on both faces
+## a war banner on its pole: a woven cloth that waves (shaders/solid*.gdshader), cut in two tails,
+## bordered, fringed at the ends, with a gilded finial and tassels
+static func banner_cloth(st: Sculpt, coat: Color, trim: Color, wood: Color) -> void:
+	Figures.prism(st, Vector3(0, 0, 0), Vector3(0, 6.02, 0), Vector2(0.055, 0.055), Vector2(0.045, 0.045), 8, wood)
+	for y in [1.1, 2.6, 4.0]:
+		Figures.prism(st, Vector3(0, y, 0), Vector3(0, y + 0.07, 0), Vector2(0.066, 0.066), Vector2(0.066, 0.066), 8, GOLD.darkened(0.2))
+	Figures.prism(st, Vector3(-0.12, 5.80, 0), Vector3(1.52, 5.80, 0), Vector2(0.032, 0.032), Vector2(0.032, 0.032), 6, wood.darkened(0.1))
+	Figures.ellipsoid(st, Vector3(1.55, 5.80, 0), Vector3(0.06, 0.06, 0.06), GOLD, Vector2.ZERO, 7, 4)
+	Figures.ellipsoid(st, Vector3(0, 6.10, 0), Vector3(0.12, 0.12, 0.12), GOLD, Vector2.ZERO, 9, 6)
+	Figures.prism(st, Vector3(0, 6.18, 0), Vector3(0, 6.62, 0), Vector2(0.075, 0.02), Vector2(0.004, 0.004), 4, GOLD)
+	var nx := 12
+	var ny := 10
+	for i in nx:
+		var u0 := float(i) / nx
+		var u1 := float(i + 1) / nx
+		# two pointed tails
+		var low := func(u: float) -> float: return 4.42 - 0.62 * (1.0 - absf(fmod(u * 2.0, 1.0) * 2.0 - 1.0) if u < 1.0 else 0.0)
+		for j in ny:
+			var row: Array = []
+			for q in [[u0, j], [u1, j], [u0, j + 1], [u1, j + 1]]:
+				var v := float(q[1]) / ny
+				row.append(Vector3(0.06 + float(q[0]) * 1.40, lerpf(5.76, low.call(float(q[0])), v), 0.0))
+			var edge := i == 0 or i == nx - 1 or j == ny - 1 or j == 0
+			for side in [-1.0, 1.0]:
+				var o := Vector3(0, 0, 0.014 * side)
+				Figures.cloth(st, [[row[0] + o, row[1] + o], [row[2] + o, row[3] + o]], trim if edge else coat, Vector2.ZERO, Vector3(0, 0, side))
+	for x in [0.0, 1.5]:
+		Figures.prism(st, Vector3(x, 5.78, 0.05), Vector3(x + 0.05, 5.28, 0.06), Vector2(0.012, 0.012), Vector2(0.012, 0.012), 4, GOLD)
+		Figures.prism(st, Vector3(x + 0.05, 5.30, 0.06), Vector3(x + 0.05, 5.12, 0.06), Vector2(0.03, 0.03), Vector2(0.05, 0.05), 6, GOLD.darkened(0.1))
+
 static func flag(look: Dictionary) -> ArrayMesh:
 	var st := Figures._st()
 	var coat := Aspetto.colour(look)
 	var trim := Aspetto.accent(look)
 	var wood := Color(0.48, 0.33, 0.2)
-	Figures.box(st, Vector3(0, 3.0, 0), Vector3(0.1, 6.0, 0.1), wood)
-	Figures.box(st, Vector3(0.75, 5.75, 0), Vector3(1.6, 0.06, 0.06), wood.darkened(0.1))
-	Figures.box(st, Vector3(0.75, 5.1, 0), Vector3(1.4, 1.2, 0.05), coat)
-	Figures.box(st, Vector3(0.34, 4.25, 0), Vector3(0.58, 0.5, 0.05), coat)
-	Figures.box(st, Vector3(1.16, 4.25, 0), Vector3(0.58, 0.5, 0.05), coat)
-	Figures.box(st, Vector3(0, 6.1, 0), Vector3(0.24, 0.24, 0.24), GOLD)
-	Figures.box(st, Vector3(0, 6.35, 0), Vector3(0.08, 0.3, 0.08), GOLD)
+	banner_cloth(st, coat, trim, wood)
 	if int(look["emblem"]) > 0:
 		emblem(st, look, Vector3(0.75, 5.08, 0.031), Vector3.RIGHT, Vector3.UP, 1.06, 1.0, trim)
 		emblem(st, look, Vector3(0.75, 5.08, -0.031), Vector3.LEFT, Vector3.UP, 1.06, 1.0, trim)

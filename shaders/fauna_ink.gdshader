@@ -10,10 +10,12 @@ uniform vec3 ink : source_color = vec3(0.09, 0.06, 0.05);
 global uniform vec4 curve;
 
 void vertex() {
-	vec3 v = fauna_move(VERTEX, UV, MODEL_MATRIX[3].xyz, TIME);
+	vec3 v = VERTEX;
+	vec3 n = NORMAL;
+	fauna_move(v, n, UV, UV2, MODEL_MATRIX[3].xyz, TIME);
 	float sc = max(length(MODEL_MATRIX[0].xyz), 0.0001);
 	float d = length((MODELVIEW_MATRIX * vec4(v, 1.0)).xyz);
-	VERTEX = v + NORMAL * clamp(d * px / sc, width * 0.35, width);
+	VERTEX = v + n * clamp(d * px / sc, width * 0.35, width);
 	if (curve.z > 0.0) {
 		vec2 c = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz - curve.xy;
 		VERTEX.y -= dot(c, c) * curve.z / max(MODEL_MATRIX[1][1], 0.01);

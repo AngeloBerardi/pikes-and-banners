@@ -3,14 +3,21 @@ render_mode unshaded, cull_disabled;
 // A figure sat for its portrait: the colours of the field shader under a fixed studio light
 // (warm key from the upper left, cool shade, a bright edge), whatever the hour in the world.
 #include "res://shaders/soldier_colors.gdshaderinc"
+#include "res://shaders/matter.gdshaderinc"
 uniform vec3 team : source_color = vec3(0.16, 0.30, 0.80);
 uniform vec3 accent : source_color = vec3(0.92, 0.86, 0.7);
 uniform float man_id = 0.3;
 varying vec3 col;
 varying float height;
+varying vec3 rest_p;
+varying vec3 rest_n;
+varying flat float stuff;
 
 void vertex() {
 	vec3 vert = VERTEX;
+	rest_p = VERTEX;
+	rest_n = NORMAL;
+	stuff = matter_of(COLOR.a);
 	// alpha below one: the colour is final (the captain, as the player chose him)
 	col = COLOR.rgb;
 	if (COLOR.a > 0.75) {
@@ -19,7 +26,7 @@ void vertex() {
 	VERTEX = vert;
 	height = VERTEX.y;
 	float lum = dot(col, vec3(0.3, 0.55, 0.15));
-	col = max(mix(vec3(lum), col, 1.16), vec3(0.0));
+	col = max(mix(vec3(lum), col, 1.05), vec3(0.0));
 }
 
 void fragment() {
@@ -30,5 +37,7 @@ void fragment() {
 	light *= 0.9 + 0.16 * clamp(key, 0.0, 1.0);
 	float edge = pow(1.0 - clamp(abs(n.z), 0.0, 1.0), 2.6);
 	light += vec3(0.9, 0.7, 0.45) * edge * smoothstep(-0.2, 0.6, n.x) * 1.1;
-	ALBEDO = col * light * mix(0.62, 1.0, smoothstep(0.1, 1.3, height));
+	float mirror = reflect(-VIEW, n).y;
+	vec3 c = matter_paint(col, stuff, rest_p, normalize(rest_n), mirror, 0.0, 0.0);
+	ALBEDO = c * light * mix(0.62, 1.0, smoothstep(0.1, 1.3, height));
 }

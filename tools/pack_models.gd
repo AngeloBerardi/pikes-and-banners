@@ -1,5 +1,5 @@
 extends SceneTree
-## Turns the binary written by tools/make_horse.py into a Godot resource:
+## Turns the binary written by tools/make_horse.py (or tools/make_beasts.py) into a Godot resource:
 ## godot --headless --path . --script res://tools/pack_models.gd -- IN.bin res://assets/models/horse.res
 
 func _initialize() -> void:
@@ -41,6 +41,13 @@ func _initialize() -> void:
 			C[i] = Color8(col[i * 4], col[i * 4 + 1], col[i * 4 + 2], col[i * 4 + 3])
 			U[i] = Vector2(uv[i * 2], uv[i * 2 + 1])
 		parts[h["name"]] = [P, N, C, U, idx]
+		if h.has("pivots"):
+			# limb -> (height, depth) of its joint
+			var piv := PackedVector2Array()
+			piv.resize(8)
+			for limb in h["pivots"]:
+				piv[int(limb)] = Vector2(float(h["pivots"][limb][0]), float(h["pivots"][limb][1]))
+			parts[String(h["name"]).get_slice("/", 0) + "/pivots"] = piv
 	pack.parts = parts
 	DirAccess.make_dir_recursive_absolute(args[1].get_base_dir())
 	var err := ResourceSaver.save(pack, args[1], ResourceSaver.FLAG_COMPRESS)

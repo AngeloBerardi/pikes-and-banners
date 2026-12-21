@@ -71,12 +71,17 @@ void fragment() {
 	// meadows
 	float macro = fbm3(p * 0.018);
 	vec3 c = mix(grass_a, grass_b, smoothstep(0.34, 0.66, macro));
-	// thin brush strokes that run down the slope of each hill (across the wind on the flat)
+	// thin brush strokes that run down the slope of each hill (across the wind on the flat), as a
+	// painter lays them. Three fixed directions, mixed by how well each follows the slope: strokes
+	// turned point by point would curl into whirlpools
 	vec2 down = wnrm.xz;
 	float stp = length(down);
-	vec2 sdir = normalize(mix(vec2(0.86, 0.51), down / max(stp, 0.0001), smoothstep(0.03, 0.14, stp)));
-	vec2 sq = vec2(dot(p, sdir), dot(p, vec2(-sdir.y, sdir.x)));
-	float stroke = texture(noise_tex, vec2(sq.x * 0.014, sq.y * 0.16)).g;
+	vec2 want = normalize(mix(vec2(0.86, 0.51), down / max(stp, 0.0001), smoothstep(0.03, 0.14, stp)));
+	vec3 way = pow(abs(vec3(dot(want, vec2(0.86, 0.51)), dot(want, vec2(-0.0117, 1.0)), dot(want, vec2(-0.8717, 0.49)))), vec3(20.0));
+	way /= way.x + way.y + way.z;
+	float stroke = texture(noise_tex, vec2(dot(p, vec2(0.86, 0.51)), dot(p, vec2(-0.51, 0.86))) * vec2(0.014, 0.16)).g * way.x
+		+ texture(noise_tex, vec2(dot(p, vec2(-0.0117, 1.0)), dot(p, vec2(-1.0, -0.0117))) * vec2(0.014, 0.16) + 0.31).g * way.y
+		+ texture(noise_tex, vec2(dot(p, vec2(-0.8717, 0.49)), dot(p, vec2(-0.49, -0.8717))) * vec2(0.014, 0.16) + 0.67).g * way.z;
 	c *= 1.0 + (smoothstep(0.6, 0.66, stroke) * 0.1 - smoothstep(0.36, 0.3, stroke) * 0.08) * (0.5 + 0.5 * near);
 	float d = fbm3(p * 0.05 + 11.0);
 	c = mix(c, dry, smoothstep(0.55, 0.85, d + season_dry * 0.25) * 0.55);

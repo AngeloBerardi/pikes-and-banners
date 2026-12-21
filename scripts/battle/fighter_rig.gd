@@ -109,38 +109,40 @@ func _cloth() -> Color:
 func _leg() -> ArrayMesh:
 	var st := Figures._st()
 	var plate := str(spec.get("armour", "mail")) == "plate"
-	var hose := Figures.STEEL.darkened(0.08) if plate else Figures.HOSE
-	Figures.prism(st, Vector3(0, 0.0, 0), Vector3(0, -0.4, 0), Vector2(0.1, 0.105), Vector2(0.078, 0.082), 8, hose)
-	Figures.prism(st, Vector3(0, -0.4, 0), Vector3(0, -0.82, 0), Vector2(0.078, 0.082), Vector2(0.062, 0.068), 8, hose.lightened(0.04))
+	var hose := Figures.HOSE.darkened(0.12) if plate else Figures.HOSE
+	var steel := Figures.STEEL.darkened(0.04)
+	Figures.loft(st, [[Vector3(0, 0.05, 0), 0.105, 0.120], [Vector3(0, -0.10, 0), 0.100, 0.112], [Vector3(0, -0.29, -0.004), 0.074, 0.083], [Vector3(0, -0.40, -0.010), 0.065, 0.075],
+		[Vector3(0, -0.52, 0.014), 0.071, 0.087], [Vector3(0, -0.68, 0.008), 0.053, 0.060], [Vector3(0, -0.81, 0), 0.048, 0.053]], 12, hose)
 	if plate:
-		Figures.ellipsoid(st, Vector3(0, -0.4, -0.05), Vector3(0.075, 0.08, 0.06), Figures.STEEL.lightened(0.1))
-	Figures.prism(st, Vector3(0, -0.52, 0), Vector3(0, -0.8, 0), Vector2(0.084, 0.09), Vector2(0.08, 0.086), 8, Figures.BOOT.lightened(0.05))
-	Figures.box(st, Vector3(0, -0.84, -0.045), Vector3(0.125, 0.13, 0.28), Figures.BOOT)
+		Figures.loft(st, [[Vector3(0, -0.12, -0.012), 0.102, 0.112], [Vector3(0, -0.25, -0.014), 0.086, 0.097], [Vector3(0, -0.34, -0.014), 0.077, 0.088]], 12, steel, Vector2.ZERO, false)
+		Figures.ellipsoid(st, Vector3(0, -0.40, -0.036), Vector3(0.080, 0.074, 0.082), Figures.STEEL.lightened(0.08), Vector2.ZERO, 12, 6)
+		Figures.ellipsoid(st, Vector3(0.076, -0.40, 0), Vector3(0.012, 0.056, 0.052), steel, Vector2.ZERO, 8, 4)
+		Figures.ellipsoid(st, Vector3(-0.076, -0.40, 0), Vector3(0.012, 0.056, 0.052), steel, Vector2.ZERO, 8, 4)
+		Figures.loft(st, [[Vector3(0, -0.455, -0.004), 0.074, 0.082], [Vector3(0, -0.54, 0.016), 0.082, 0.098], [Vector3(0, -0.68, 0.006), 0.062, 0.070], [Vector3(0, -0.83, 0), 0.062, 0.071]], 12, steel, Vector2.ZERO, false)
+	else:
+		Figures.loft(st, [[Vector3(0, -0.52, 0.012), 0.094, 0.109], [Vector3(0, -0.57, 0.012), 0.088, 0.103], [Vector3(0, -0.58, 0.012), 0.076, 0.092], [Vector3(0, -0.72, 0.004), 0.062, 0.071], [Vector3(0, -0.87, 0.004), 0.064, 0.074]], 12, Figures.BOOT.lightened(0.05), Vector2.ZERO, false)
+		Figures.lathe(st, Vector3(0, -0.82, 0), [Vector2(0.068, 0.0), Vector2(0.067, 0.026)], 10, Figures.LEATHER.darkened(0.35), Vector2.ZERO, 1.12)
+	Figures.loft(st, [[Vector3(0, -0.857, 0.074), 0.046, 0.044], [Vector3(0, -0.845, 0.012), 0.066, 0.064], [Vector3(0, -0.855, -0.085), 0.066, 0.054], [Vector3(0, -0.872, -0.152), 0.055, 0.037],
+		[Vector3(0, -0.878, -0.196), 0.024, 0.021]], 10, steel.darkened(0.1) if plate else Figures.BOOT)
 	return st.commit()
 
 func _torso() -> ArrayMesh:
 	var st := Figures._st()
 	var arm := str(spec.get("armour", "mail"))
 	var under := _cloth()
-	Figures.prism(st, Vector3(0, -0.18, 0), Vector3(0, 0.1, 0), Vector2(0.255, 0.18), Vector2(0.22, 0.15), 10, under)
-	Figures.prism(st, Vector3(0, -0.12, 0), Vector3(0, 0.53, 0), Vector2(0.232, 0.162), Vector2(0.24, 0.162), 10, Figures.TEAM)
-	Figures.box(st, Vector3(0, 0.18, -0.165), Vector3(0.1, 0.6, 0.012), Figures.ACCENT)
-	if arm == "plate":
-		Figures.prism(st, Vector3(0, 0.1, -0.015), Vector3(0, 0.49, -0.015), Vector2(0.222, 0.165), Vector2(0.246, 0.178), 10, Figures.STEEL)
-		Figures.box(st, Vector3(0, 0.34, -0.19), Vector3(0.03, 0.24, 0.02), Figures.GOLD)
-	Figures.prism(st, Vector3(0, 0.05, 0), Vector3(0, 0.11, 0), Vector2(0.245, 0.172), Vector2(0.245, 0.172), 10, Figures.LEATHER)
-	Figures.box(st, Vector3(0.09, 0.08, -0.176), Vector3(0.07, 0.07, 0.02), Figures.GOLD)
-	for sx in [-0.26, 0.26]:
-		Figures.ellipsoid(st, Vector3(sx, 0.48, 0), Vector3(0.115, 0.085, 0.115), Figures.STEEL if arm == "plate" else under, Vector2.ZERO, 8, 5)
-	Figures.prism(st, Vector3(0, 0.52, 0), Vector3(0, 0.64, 0), Vector2(0.058, 0.058), Vector2(0.052, 0.052), 8, Figures.SKIN, Vector2.ZERO, false)
+	var worn: Dictionary = spec.get("look", {})
+	Figures.plain_coat = not worn.is_empty() and int(worn["emblem"]) > 0
+	# the same trunk as the men of the field, the hips at the joint of the legs
+	Figures.torso(st, Vector3(0, -0.895, 0), Figures.MAIL if arm == "plate" else under, arm == "plate", true, Figures.TEAM)
+	Figures.plain_coat = false
 	var look: Dictionary = spec.get("look", {})
 	if not look.is_empty() and int(look["emblem"]) > 0:
 		# his arms on the breast and on the back, which is what the player sees
 		if arm == "plate":
-			Figures.box(st, Vector3(0, 0.3, -0.192), Vector3(0.19, 0.22, 0.01), Figures.TEAM)
-		HeroFigure.emblem(st, look, Vector3(0, 0.3, -0.2 if arm == "plate" else -0.176), Vector3.LEFT, Vector3.UP, 0.18, 0.22, Figures.ACCENT)
+			Figures.box(st, Vector3(0, 0.3, -0.212), Vector3(0.19, 0.22, 0.01), Figures.TEAM)
+		HeroFigure.emblem(st, look, Vector3(0, 0.3, -0.220 if arm == "plate" else -0.178), Vector3.LEFT, Vector3.UP, 0.18, 0.22, Figures.ACCENT)
 		var aside := 0.055 if int(look["cloak"]) > 0 else 0.0
-		HeroFigure.emblem(st, look, Vector3(aside, 0.27, 0.172), Vector3.RIGHT, Vector3.UP, 0.21 - aside, 0.27, Figures.ACCENT)
+		HeroFigure.emblem(st, look, Vector3(aside, 0.27, 0.186 if arm == "plate" else 0.170), Vector3.RIGHT, Vector3.UP, 0.21 - aside, 0.27, Figures.ACCENT)
 	if bool(spec.get("cloak", false)) and (look.is_empty() or int(look["cloak"]) > 0):
 		# the captain's short cape, thrown over the left shoulder: it must not hide what he does
 		var red: Color = Color(0.56, 0.1, 0.08) if look.is_empty() else Aspetto.COLOURS[int(look["cloak"]) - 1].darkened(0.12)
@@ -175,16 +177,26 @@ func _head() -> ArrayMesh:
 func _upper() -> ArrayMesh:
 	var st := Figures._st()
 	var c := _cloth()
-	Figures.prism(st, Vector3(0, 0, 0), Vector3(0, -UPPER, 0), Vector2(0.066, 0.066), Vector2(0.055, 0.055), 8, c)
-	Figures.ellipsoid(st, Vector3(0, -UPPER, 0), Vector3(0.056, 0.056, 0.056), c, Vector2.ZERO, 7, 4)
+	var plate := c == Figures.STEEL
+	if c == Figures.MAIL:
+		st.mat = Sculpt.MAILED
+	Figures.loft(st, [[Vector3(0, 0.04, 0), 0.048, 0.048], [Vector3(0, -UPPER * 0.20, 0), 0.074, 0.074], [Vector3(0, -UPPER * 0.62, 0), 0.061, 0.064], [Vector3(0, -UPPER, 0), 0.052, 0.054]], 11, c)
+	st.mat = -1
+	if plate:
+		for k in 2:
+			Figures.lathe(st, Vector3(0, -0.075 - k * 0.055, 0), [Vector2(0.092 - k * 0.006, 0.0), Vector2(0.090 - k * 0.006, 0.058)], 12, Figures.STEEL.darkened(0.05 + 0.07 * k))
+	Figures.ellipsoid(st, Vector3(0, -UPPER, 0.010), Vector3(0.063, 0.058, 0.063), Figures.STEEL.lightened(0.05) if c != Figures.LEATHER.lightened(0.12) else c, Vector2.ZERO, 11, 6)
 	return st.commit()
 
 func _forearm() -> ArrayMesh:
 	var st := Figures._st()
 	var plate := str(spec.get("armour", "mail")) == "plate"
-	Figures.prism(st, Vector3(0, 0, 0), Vector3(0, -FORE + 0.03, 0), Vector2(0.055, 0.055), Vector2(0.046, 0.046), 8, Figures.STEEL if plate else Figures.TEAM)
-	Figures.prism(st, Vector3(0, -FORE + 0.12, 0), Vector3(0, -FORE + 0.02, 0), Vector2(0.057, 0.057), Vector2(0.056, 0.056), 8, Figures.LEATHER)
-	Figures.ellipsoid(st, Vector3(0, -FORE, 0), Vector3(0.052, 0.058, 0.055), Figures.SKIN if not plate else Figures.STEEL.darkened(0.15), Vector2.ZERO, 8, 4)
+	Figures.loft(st, [[Vector3(0, 0, 0), 0.054, 0.054], [Vector3(0, -FORE * 0.28, 0), 0.061, 0.061], [Vector3(0, -FORE * 0.72, 0), 0.047, 0.048], [Vector3(0, -FORE + 0.03, 0), 0.038, 0.039]], 11, Figures.STEEL if plate else Figures.TEAM)
+	Figures.loft(st, [[Vector3(0, -FORE * 0.50, 0), 0.058, 0.058], [Vector3(0, -FORE * 0.72, 0), 0.053, 0.053], [Vector3(0, -FORE + 0.035, 0), 0.048, 0.048]], 11, Figures.STEEL.darkened(0.08) if plate else Figures.LEATHER, Vector2.ZERO, false)
+	var glove := Figures.STEEL.darkened(0.15) if plate else Figures.LEATHER.lightened(0.10)
+	Figures.ellipsoid(st, Vector3(0, -FORE, 0), Vector3(0.050, 0.056, 0.053), glove, Vector2.ZERO, 10, 6)
+	for k in 4:
+		Figures.ellipsoid(st, Vector3((k - 1.5) * 0.021, -FORE - 0.020, -0.040), Vector3(0.0115, 0.026, 0.017), glove.darkened(0.05 * (k % 2)), Vector2.ZERO, 6, 4)
 	return st.commit()
 
 ## weapons stand along +Y with the grip at the origin

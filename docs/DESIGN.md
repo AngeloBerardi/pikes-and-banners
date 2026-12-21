@@ -27,7 +27,10 @@ Misurato dai test: a truppe pari il Veterano batte la Recluta in 5 casi su 6 o p
 - Dicembre 2026: la valle dipinta. Il riferimento è un fondale d'animazione dipinto a mano: colore piatto e pulito, pochi toni (luce e ombra di ogni colore con uno scalino corto), pennellate sottili che seguono il pendio, roccia a facce, nuvole dalla pancia calda, e figure a colore piatto con un filo d'inchiostro. Sopra, un passaggio pittorico (Kuwahara) che non tocca i plotoni né l'inchiostro, perché le truppe devono restare leggibili. Solo le figure hanno il contorno: il paesaggio resta pittura.
 - La scena non deve mai nascondere il gioco: gli alberi spariscono sopra i plotoni, sulla linea di vista e intorno alla compagnia; l'erba si abbassa dove stanno gli uomini; la camera in mappa sale se c'è un monte di mezzo.
 - Camera: vicina scende tra gli uomini e apre l'orizzonte, lontana guarda dall'alto. All'inizio di ogni battaglia una carrellata (un tocco la accorcia).
-- Niente file di modelli né texture disegnate a mano: tutto in codice, più due immagini generate da `tools/make_textures.py`.
+- Le superfici sono disegnate nello shader sulla forma a riposo (anelli, pieghe, riflessi, pelo): seguono il movimento, svaniscono con la distanza e non costano triangoli né memoria.
+- Un colpo ha tre tempi (caricamento, impatto, ritorno in guardia) e quattro stili secondo l'arma; chi muore cade, non si sdraia di colpo.
+- I dettagli costano solo da vicino: modello pieno entro ~16 m (10 per i cavalieri), inchiostro entro ~38 m, tutto accorciato alle qualità più basse.
+- Niente texture disegnate a mano: tutto in codice, più due immagini generate da `tools/make_textures.py`.
 - Soldati: `MultiMesh` per tipo di modello, modelli a blocchi (`MeshKit`), animazione nello shader (passo, affondo, corsa), colore della squadra al posto del magenta. Caduti a terra. Niente file di modelli: tutto in codice.
 - Bandiere per plotone, anelli di selezione, frecce in arco, anteprima della linea (quadratini dove staranno gli uomini).
 

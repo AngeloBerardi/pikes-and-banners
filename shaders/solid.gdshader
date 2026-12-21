@@ -11,6 +11,8 @@ void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (flutter > 0.0) {
 		float k = clamp((abs(VERTEX.x) - 0.08) * 1.4, 0.0, 1.0) * step(1.0, VERTEX.y);
+		// the light runs over the folds as they travel
+		col *= 1.0 + 0.20 * cos(TIME * 5.5 - VERTEX.x * 5.0 + wp.x + 0.6) * k * min(flutter * 2.0, 1.0);
 		VERTEX.z += sin(TIME * 5.5 - VERTEX.x * 5.0 + wp.x) * 0.16 * k * flutter;
 		VERTEX.y += sin(TIME * 4.0 - VERTEX.x * 4.0 + wp.z) * 0.05 * k * flutter;
 	}

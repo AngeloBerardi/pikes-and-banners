@@ -26,6 +26,8 @@ uniform float snow = 0.0;
 varying vec3 col;
 varying vec3 card_uv;   // atlas uv, 1 if a card
 varying float ao;
+varying vec3 rest_p;
+varying float woody;
 
 void vertex() {
 	vec3 c = COLOR.rgb;
@@ -36,6 +38,8 @@ void vertex() {
 	tinted = mix(tinted, autumn * (lum * 1.9 + 0.1), green * clamp(ic.r * 0.5 + dryness, 0.0, 1.0));
 	col = mix(c, tinted, max(green, 0.3));
 	ao = UV.x;
+	rest_p = VERTEX;
+	woody = step(0.001, UV.y);
 	mat3 m = mat3(MODEL_MATRIX);
 	float sc = max(length(m[0]), 0.001);
 	// a tree standing on a platoon, or right in the line of sight, draws itself into the ground
@@ -115,6 +119,24 @@ void fragment() {
 			}
 		}
 	} else {
+		float close = 1.0 - smoothstep(18.0, 46.0, -VERTEX.z);
+		float up = clamp((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
+		if (woody > 0.5) {
+			// bark: long furrows; on the birch, dark scars across a pale skin
+			float around = atan(rest_p.x, rest_p.z);
+			float pale = smoothstep(0.42, 0.60, min(col.r, min(col.g, col.b)));
+			float furrow = texture(noise_tex, vec2(around * 0.32, rest_p.y * 0.035)).g;
+			float scar = smoothstep(0.62, 0.70, texture(noise_tex, vec2(around * 0.06, rest_p.y * 0.42)).b);
+			c *= mix(1.0, mix(0.62 + 0.76 * furrow, 1.0 - 0.72 * scar, pale), close);
+			c = mix(c, vec3(0.16, 0.24, 0.05), smoothstep(1.1, 0.0, rest_p.y) * smoothstep(0.45, 0.6, furrow) * 0.55 * close);
+		} else {
+			// stone: patches of lichen, a darker foot, a pale worn crown
+			float blot = texture(noise_tex, rest_p.xz * 0.23 + rest_p.y * 0.17).r;
+			float lich = smoothstep(0.60, 0.66, texture(noise_tex, rest_p.zx * 0.37 + rest_p.y * 0.21 + 0.4).g);
+			c *= mix(1.0, 0.78 + 0.44 * blot, close);
+			c = mix(c, vec3(0.42, 0.40, 0.20), lich * 0.45 * close * (0.3 + 0.7 * up));
+			c *= 0.88 + 0.22 * up;
+		}
 		c = mix(c, vec3(0.8, 0.86, 0.94), snow * 0.5 * clamp(dot(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), 0.0, 1.0));
 	}
 	ALBEDO = c;

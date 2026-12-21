@@ -94,10 +94,11 @@ void sky() {
 	if (y < h3) {
 		vec3 m = mix(rock, fog_col, 0.62);
 		m = mix(m, mix(m, flank_lit, 0.55), flank(dir, h3 - y, sun_lr, true) * (1.0 - night));
-		float snowline = h3 - 0.022 - ring(dir, 9.0, 0.3) * 0.014;
-		if (y > snowline && h3 > 0.085) {
-			m = mix(m, cloud_lit, 0.7);
-		}
+		// snow lies above one height for the whole range, in tongues that run down the gullies
+		float patchy = textureLod(noise_tex, vec2(a * 0.55, y * 1.7), 0.0).r * 0.7 + textureLod(noise_tex, vec2(a * 1.9, y * 5.0), 0.0).g * 0.3;
+		float snowline = 0.075 + patchy * 0.085;
+		float lit3 = flank(dir, h3 - y, sun_lr, true);
+		m = mix(m, mix(mix(cloud_dim, fog_col, 0.3), cloud_lit, 0.25 + 0.75 * lit3), smoothstep(snowline, snowline + 0.006, y) * 0.86);
 		c = mix(m, fog_col, clamp((h3 - y) * 7.0, 0.0, 0.75));
 	}
 	if (y < h2) {

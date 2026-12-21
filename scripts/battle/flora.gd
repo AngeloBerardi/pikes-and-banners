@@ -281,7 +281,7 @@ static func birch(seed := 6, lod := 0) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var h := 7.0
-	limb(st, Vector3(0, -0.3, 0), Vector3(0.1, 4.6, 0), 0.17, 0.09, Color(0.86, 0.85, 0.8), [6, 5, 4][lod], h)
+	limb(st, Vector3(0, -0.3, 0), Vector3(0.1, 4.6, 0), 0.17, 0.09, Color(0.68, 0.60, 0.49), [6, 5, 4][lod], h)
 	var crown := Vector3(0.1, 4.8, 0)
 	var n: int = [5, 4, 2][lod]
 	var ls: Array = [[7, 5], [6, 4], [5, 3]][lod]

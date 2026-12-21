@@ -10,16 +10,20 @@ render_mode cull_disabled, ambient_light_disabled, specular_disabled;
 // The rig is in UV2. Animation in soldier_anim.gdshaderinc.
 #include "res://shaders/soldier_anim.gdshaderinc"
 #include "res://shaders/soldier_colors.gdshaderinc"
+#include "res://shaders/matter.gdshaderinc"
 uniform vec3 team0 : source_color = vec3(0.16, 0.30, 0.80);
 uniform vec3 team1 : source_color = vec3(0.70, 0.18, 0.16);
 uniform vec3 accent0 : source_color = vec3(0.92, 0.86, 0.7);
 uniform vec3 accent1 : source_color = vec3(0.92, 0.86, 0.7);
 varying vec3 col;
+varying vec3 rest_p;
+varying vec3 rest_n;
+varying flat float stuff;
 
 void vertex() {
 	vec4 c = INSTANCE_CUSTOM;
 	float team = mod(c.a, 2.0);
-	float sel = step(1.5, c.a);
+	float sel = step(1.5, mod(c.a, 4.0));
 	float id = c.r;
 	vec3 vert = VERTEX;
 	vec3 base = COLOR.rgb;
@@ -28,18 +32,23 @@ void vertex() {
 	}
 	col = mix(base, vec3(1.0, 0.95, 0.75), sel * 0.3);
 	vec3 nor = NORMAL;
+	rest_p = VERTEX;
+	rest_n = NORMAL;
+	stuff = matter_of(COLOR.a);
 	soldier_anim(vert, nor, UV, UV2, c, TIME);
 	NORMAL = nor;
 	VERTEX = vert * (0.94 + 0.12 * h1(id + 3.0));
 	// a deeper, richer palette than the model's, so figures stand out from the bright meadow
 	float lum = dot(col, vec3(0.3, 0.55, 0.15));
-	col = max(mix(vec3(lum), col, 1.18), vec3(0.0)) * 0.98;
+	col = max(mix(vec3(lum), col, 1.06), vec3(0.0));
 	AIR_VERTEX((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }
 
 void fragment() {
-	ALBEDO = col;
+	float mirror = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).y;
+	vec3 c = matter_paint(col, stuff, rest_p, normalize(rest_n), mirror, -VERTEX.z, 1.0);
+	ALBEDO = c;
 	// a touch of their own colour, so men never sink into black in the shade
-	EMISSION = col * 0.09;
+	EMISSION = c * 0.09;
 	AIR_FRAGMENT;
 }

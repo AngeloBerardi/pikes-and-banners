@@ -61,6 +61,7 @@ func _ready() -> void:
 
 ## the frame rate ceiling and the little counter in the corner
 func apply_frame() -> void:
+	Arch.spare = quality == 0
 	if OS.has_feature("headless"):
 		return
 	Engine.max_fps = fps_cap
