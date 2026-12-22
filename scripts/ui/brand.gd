@@ -3,7 +3,7 @@ class_name Brand
 ## The name is a trademark of the game, not a translation: it stays the same in every language.
 
 const NAME := "Pikes & Banners"
-const VERSION := "0.5"
+const VERSION := "0.9.0"
 
 static func title_tex() -> Texture2D:
 	return load("res://assets/art/brand/title.png")

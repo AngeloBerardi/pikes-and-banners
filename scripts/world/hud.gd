@@ -8,9 +8,6 @@ extends Control
 
 const SEASON_ICON := {"Primavera": "spring", "Estate": "summer", "Autunno": "autumn", "Inverno": "winter"}
 const WEATHER_ICON := {"Sereno": "sun", "Nuvoloso": "cloud", "Pioggia": "rain", "Nebbia": "fog", "Neve": "snow"}
-const DOCK := [["portrait", "Personaggio", "personaggio"], ["bag", "Inventario", "inventario"], ["troops", "Truppe", "truppe"],
-	["seal", "Missioni", "missioni"], ["scales", "Mercante", "mercante"], ["clan", "Clan", "clan"], ["castle", "Regno", "regno"], ["tome", "Enciclopedia", "enciclopedia"]]
-
 var ws: Node
 var c: Campaign
 var crest: Medal
@@ -21,6 +18,7 @@ var dial: DayDial
 var time_btns: Array = []
 var camp_btn: Button
 var eye_btn: Button
+var centre_btn: Button
 var pace_lbl: Label           # says when the clock runs slow because the eye is close
 var minimap: MiniMap
 var dock: HBoxContainer
@@ -37,6 +35,10 @@ var goal_card: Button
 var goal_icon: Glyph
 var goal_title: Label
 var goal_sub: Label
+var goal_text: Label
+var goal_go: Button
+var goal_place := {}
+var _goal_t := 0.0
 var goal_bar: ProgressBar
 var hurt_chip: PanelContainer
 var hurt_lbl: Label
@@ -138,6 +140,8 @@ func _set_res(key: String, value: float, text_fn: Callable, instant := false, wa
 		var tw2 := l.create_tween()
 		tw2.tween_interval(0.5)
 		tw2.tween_callback(func(): l.add_theme_color_override("font_color", UI.RED.lightened(0.3) if warn else UI.PARCH))
+		if key == "gold" and diff >= 20.0:
+			Sfx.play("coin", 0.6)
 		if key in ["gold", "inf", "men"] and absf(diff) >= 1.0:
 			_floater(r["box"], ("+%d" if diff > 0 else "%d") % int(round(diff)), flash)
 		return
@@ -212,12 +216,13 @@ func _map() -> void:
 	add_child(col)
 	col.add_child(UI.icon_button("gear", ws._menu, 52, L.t("Menu")))
 	col.add_child(UI.icon_button("map", ws.open_atlas, 52, L.t("Atlante")))
-	col.add_child(UI.icon_button("target", func():
+	centre_btn = UI.icon_button("target", func():
 		ws.follow = true
 		var m := c.me()
-		ws.pivot = Vector3(m["x"], 0, m["y"]), 52, L.t("Centra")))
+		ws.pivot = Vector3(m["x"], 0, m["y"]), 52, L.t("Centra"))
 	eye_btn = UI.icon_button("eye", func(): ws.look_close(), 52, L.t("Guarda da vicino"))
 	col.add_child(eye_btn)
+	col.add_child(centre_btn)          # only when the eye has wandered off
 	UI.slide_in(minimap, Vector2(60, 0), 0.12)
 	blockers.append(minimap)
 	blockers.append(col)
@@ -232,41 +237,54 @@ func _dock() -> void:
 	plate.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	plate.offset_bottom = -2
 	add_child(plate)
-	dock = UI.hbox(4)
+	dock = UI.hbox(6)
 	plate.add_child(dock)
-	for it in DOCK:
-		var key: String = it[2]
+	_dock_fill()
+	UI.slide_in(plate, Vector2(0, 90), 0.15, 0.45)
+	blockers.append(plate)
+
+## a medallion for each open book; one that opens later lands with a bounce
+func _dock_fill() -> void:
+	for it in Libro.BOOKS:
+		var key: String = it[0]
+		if dock_medals.has(key) or not Aperture.open(c, key):
+			continue
+		var late := not dock_medals.is_empty() and _dock_ready
 		var b := Button.new()
 		b.flat = true
-		b.custom_minimum_size = Vector2(86, 84)
+		b.custom_minimum_size = Vector2(112, 92)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func():
 			Sfx.play("click")
-			ws.open_book(key))
+			ws.open_book(it[3][0][0], it[3][0][1]))
 		UI.juice(b)
 		var v := UI.vbox(0)
 		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(v)
-		var md := UI.medal(it[0], 58, UI.BRASS, Color(0.2, 0.15, 0.1)) as Medal
+		var md := UI.medal(it[1], 60, UI.BRASS, Color(0.2, 0.15, 0.1)) as Medal
 		md.icon_scale = 0.72
 		md.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(md)
-		var l := UI.label(L.t(it[1]), 13, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
+		var l := UI.label(L.t(it[2]), 15, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
 		l.add_theme_constant_override("outline_size", 3)
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(l)
 		dock.add_child(b)
 		dock_medals[key] = md
-	UI.slide_in(plate, Vector2(0, 90), 0.15, 0.45)
-	blockers.append(plate)
+		if late:
+			UI.pop_in(b)
+			UI.pulse(md, 0.12, 1.1)
+	_dock_ready = true
 
-## badges on the dock: perks to spend, men to promote, quests, trade orders
+var _dock_ready := false
+
+## marks on the dock: talents to spend, men to promote, trade orders
 func dock_badges() -> void:
-	var perks := Capitano.points(c)
-	var promo := Truppe.waiting(c)
-	var want := {"personaggio": perks, "truppe": promo, "missioni": c.quests.size(), "mercante": Commercio.taken_orders(c).size()}
+	_dock_fill()
+	res["inf"]["box"].visible = c.influence > 0 or Aperture.open(c, "dominio")
+	var want := Libro.badges(c)
 	for k in dock_medals:
 		var md: Medal = dock_medals[k]
 		var n := int(want.get(k, 0))
@@ -441,39 +459,53 @@ static func site_icon(kind: String) -> String:
 	return "flag"
 
 # ---------------------------------------------------------------- under the captain: the goal
+## one thing at a time: what to do next, why, and the key that takes you there. The card itself
+## opens the page of the goals
 func _goal() -> void:
 	goal_card = Button.new()
 	goal_card.position = Vector2(8, 120)
-	goal_card.custom_minimum_size = Vector2(344, 58)
-	goal_card.size = Vector2(344, 58)
+	goal_card.custom_minimum_size = Vector2(364, 118)
+	goal_card.size = goal_card.custom_minimum_size
 	goal_card.focus_mode = Control.FOCUS_NONE
 	for st in ["normal", "hover", "pressed"]:
-		goal_card.add_theme_stylebox_override(st, UI.grad_box(Color(0.06, 0.04, 0.025, 0.86), Color(0.11, 0.08, 0.05, 0.86), Color(UI.BRASS, 0.4), 8, 1, 6))
+		goal_card.add_theme_stylebox_override(st, UI.grad_box(Color(0.06, 0.04, 0.025, 0.9), Color(0.11, 0.08, 0.05, 0.9), Color(UI.BRASS, 0.55), 8, 1, 6))
 	goal_card.pressed.connect(func(): ws.open_book("missioni", "ambizioni"))
 	add_child(goal_card)
-	var h := UI.hbox(8)
-	h.position = Vector2(8, 5)
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	goal_card.add_child(h)
 	goal_icon = Glyph.new()
-	goal_icon.custom_minimum_size = Vector2(32, 32)
-	goal_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(goal_icon)
-	var v := UI.vbox(1)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.add_child(v)
-	goal_title = UI.label("", 16, UI.PARCH)
-	goal_title.custom_minimum_size = Vector2(288, 0)
+	goal_icon.position = Vector2(10, 9)
+	goal_icon.size = Vector2(36, 36)
+	goal_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_card.add_child(goal_icon)
+	goal_title = UI.title("", 18, UI.BRASS)
+	goal_title.position = Vector2(54, 7)
+	goal_title.size = Vector2(300, 24)
 	goal_title.clip_text = true
-	v.add_child(goal_title)
-	goal_sub = UI.label("", 13, UI.MUTED)
-	v.add_child(goal_sub)
-	goal_bar = UI.bar(0, 100, UI.BRASS, 4, 288)
-	v.add_child(goal_bar)
+	goal_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_card.add_child(goal_title)
+	goal_text = UI.wrap("", 14, UI.PARCH)
+	goal_text.position = Vector2(54, 30)
+	goal_text.custom_minimum_size = Vector2(300, 0)
+	goal_text.size = Vector2(300, 36)
+	goal_text.max_lines_visible = 2
+	goal_text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	goal_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_card.add_child(goal_text)
+	goal_sub = UI.label("", 14, UI.MUTED)
+	goal_sub.position = Vector2(54, 74)
+	goal_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_card.add_child(goal_sub)
+	goal_bar = UI.bar(0, 100, UI.BRASS, 5, 126)
+	goal_bar.position = Vector2(54, 96)
+	goal_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_card.add_child(goal_bar)
+	goal_go = UI.button(L.t("Portami lì"), func(): ws.go_to_goal(), 154, 44)
+	goal_go.position = Vector2(202, 69)
+	goal_card.add_child(goal_go)
 	blockers.append(goal_card)
+	UI.slide_in(goal_card, Vector2(-60, 0), 0.12)
 	hurt_chip = PanelContainer.new()
 	hurt_chip.add_theme_stylebox_override("panel", Ornate.chip(Color(UI.RED, 0.8)))
-	hurt_chip.position = Vector2(360, 120)
+	hurt_chip.position = Vector2(380, 120)
 	hurt_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hh := UI.hbox(5)
 	hurt_chip.add_child(hh)
@@ -489,21 +521,45 @@ func _goal_update() -> void:
 	hurt_chip.visible = c.wound > 0
 	if c.wound > 0:
 		hurt_lbl.text = L.t("Ferito: %d giorni") % c.wound
-	var path: String = c.follow
-	var s := Ambizioni.current(c, path) if Ambizioni.PATHS.has(path) else {}
+	_goal_t -= get_process_delta_time()
+	if _goal_t > 0.0 and _goal_key != "":
+		return
+	_goal_t = 0.4
+	var s := Meta.now(c)
+	goal_place = s.get("place", {})
 	goal_card.visible = not s.is_empty()
+	feed.position.y = 246.0 if goal_card.visible else 124.0
 	if s.is_empty():
 		return
-	var key := "%s|%s|%d" % [path, s["title"], int(s["value"])]
+	var key := "%s|%d|%s" % [s["title"], int(s.get("value", 0)), str(goal_place)]
 	if key == _goal_key:
 		return
+	var fresh := _goal_key != "" and not _goal_key.begins_with(str(s["title"]) + "|")
 	_goal_key = key
-	goal_icon.kind = Ambizioni.PATHS[path]["icon"]
+	goal_icon.kind = s["icon"]
 	goal_icon.queue_redraw()
 	goal_title.text = L.t(s["title"])
-	goal_sub.text = "%s  ·  %d / %d" % [L.t(Ambizioni.PATHS[path]["name"]), int(s["value"]), int(s["goal"])]
-	goal_bar.max_value = maxf(1.0, float(s["goal"]))
-	goal_bar.value = float(s["value"])
+	goal_text.text = L.t(s["text"])
+	var counted := s.has("goal")
+	goal_sub.visible = counted
+	goal_bar.visible = counted
+	if counted:
+		goal_sub.text = "%d / %d" % [int(s["value"]), int(s["goal"])]
+		goal_bar.max_value = maxf(1.0, float(s["goal"]))
+		goal_bar.value = float(s["value"])
+	goal_go.text = L.t("Apri") if goal_place.has("page") else L.t("Portami lì")
+	goal_go.visible = not goal_place.is_empty()
+	if fresh:
+		goal_pop()
+
+## a new goal: the card swells and shines for a moment
+func goal_pop() -> void:
+	goal_card.pivot_offset = Vector2(0, goal_card.size.y * 0.5)
+	var tw := goal_card.create_tween()
+	tw.tween_property(goal_card, "scale", Vector2(1.09, 1.09), 0.16).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(goal_card, "modulate", Color(1.5, 1.35, 1.0), 0.16)
+	tw.tween_property(goal_card, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(goal_card, "modulate", Color.WHITE, 0.6)
 
 # ---------------------------------------------------------------- every frame
 func refresh(delta: float, instant := false) -> void:
@@ -535,6 +591,7 @@ func refresh(delta: float, instant := false) -> void:
 	if pace_lbl.text != slow:
 		pace_lbl.text = slow
 	eye_btn.modulate = Color(1.25, 1.1, 0.8) if ws.dist < 16.0 else Color(1, 1, 1, 1)
+	centre_btn.visible = not ws.follow
 	dial.queue_redraw()
 	minimap.queue_redraw()
 	_dest_update()

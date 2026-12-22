@@ -10,21 +10,7 @@ const BAD := Color(0.93, 0.47, 0.4)
 static func build(book: Libro, body: Control) -> void:
 	if book.sub == "":
 		book.sub = "clan"
-	var root := UI.vbox(10)
-	body.add_child(root)
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var tabs := UI.hbox(6)
-	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	for t in [["clan", "Il clan"], ["feudi", "Feudi e rendite"], ["squadre", "Squadre e carovane"], ["condotta", "Rango e condotta"]]:
-		var key: String = t[0]
-		tabs.add_child(UI.tab_button(L.t(t[1]), func():
-			book.sub = key
-			book.note = ""
-			book._refresh(), key == book.sub, "", 220, 46, 14))
-	root.add_child(tabs)
-	var area := Control.new()
-	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root.add_child(area)
+	var area := body
 	match book.sub:
 		"feudi": _fiefs_page(book, area)
 		"squadre": _bands_page(book, area)

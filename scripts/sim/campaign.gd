@@ -99,9 +99,15 @@ var decisions: Array = []      # votes open in your realm
 var siege_camp := {}          # your camp: {town, days, eng, queue, wall, aim, hunger, asked} (see Assedi)
 var alarm := -1               # a town of yours just came under siege (the map shows it)
 var moved_today := false
+var story := {}                # the tale of the first hour (see Esordio)
 var last_loot: Array = []      # items picked up in the last battle
 var diff := 1                 # 0 Recluta, 1 Condottiero, 2 Leggenda
-const DIFF_FX := [{"ai": -1, "loot": 1.25, "upkeep": 0.8, "lords": 0.85}, {"ai": 0, "loot": 1.0, "upkeep": 1.0, "lords": 1.0}, {"ai": 1, "loot": 0.85, "upkeep": 1.15, "lords": 1.2}]
+## `bands`: how strong the bands that roam are; `back`: how many of the fallen were only wounded or
+## scattered and come back, after a victory and after a defeat (a rout costs weeks, not the campaign);
+## `hit` and `heart`: how well the enemy strikes and how long he stands
+const DIFF_FX := [{"ai": -1, "loot": 1.25, "upkeep": 0.8, "lords": 0.85, "bands": 0.8, "back": [0.45, 0.7], "hit": -0.03, "heart": -5.0},
+	{"ai": 0, "loot": 1.0, "upkeep": 1.0, "lords": 1.0, "bands": 1.0, "back": [0.3, 0.55], "hit": 0.0, "heart": 0.0},
+	{"ai": 1, "loot": 0.85, "upkeep": 1.15, "lords": 1.25, "bands": 1.3, "back": [0.15, 0.35], "hit": 0.035, "heart": 6.0}]
 const SKILLS := ["comando", "tattica", "commercio", "carisma", "forza", "cavalcare"]
 
 func new_game(p_seed: int, opts := {}) -> void:
@@ -135,8 +141,8 @@ func new_game(p_seed: int, opts := {}) -> void:
 	var at := _land_near(float(t["x"]) + 6.0, float(t["y"]) + 6.0, 4.0)
 	# a handful of men behind a banner: everything else has to be earned
 	var me := _party("player", "player", "La Compagnia", at.x, at.y, [
-		{"type": "recruit", "men": 8, "xp": 0, "px": 0}, {"type": "militia", "men": 4, "xp": 1, "px": 0},
-		{"type": "archers", "men": 3, "xp": 0, "px": 0}], true, 1)
+		{"type": "recruit", "men": 10, "xp": 0, "px": 0}, {"type": "militia", "men": 8, "xp": 1, "px": 0},
+		{"type": "archers", "men": 6, "xp": 0, "px": 0}], true, 1)
 	me["id"] = 0
 	Mare.init(self)
 	var fs := _realms()
@@ -498,16 +504,25 @@ func _wilds(li: int, away := 25.0) -> Vector2:
 			return Vector2(x, y)
 	return Vector2.INF
 
+## the brigands grow with the fame of who hunts them: some bands are always easy game, others are not
+func band_size() -> float:
+	var g := 1.0
+	if not parties.is_empty():
+		g = clampf(power(me()) / 620.0, 1.0, 3.4)
+	return maxf(0.8, g * rng.randf_range(0.5, 1.05)) * float(DIFF_FX[diff]["bands"])
+
 func _spawn_bandits(li := -1) -> void:
 	var at := _wilds(li if li >= 0 else home_land())
 	if at == Vector2.INF:
 		return
-	var regs: Array = [{"type": "bandits", "men": rng.randi_range(5, 14), "xp": 0}]
+	var g := band_size()
+	var old := 1 if g > 1.8 else 0
+	var regs: Array = [{"type": "bandits", "men": int(rng.randi_range(5, 14) * g), "xp": old}]
 	if rng.randf() < 0.7:
-		regs.append({"type": "brigands", "men": rng.randi_range(2, 7), "xp": 0})
+		regs.append({"type": "brigands", "men": int(rng.randi_range(2, 7) * g), "xp": old})
 	if rng.randf() < 0.4:
-		regs.append({"type": "bandits", "men": rng.randi_range(5, 10), "xp": 1})
-	var b := _party("bandit", "bandits", "Briganti", at.x, at.y, regs, false, 0)
+		regs.append({"type": "bandits", "men": int(rng.randi_range(5, 10) * g), "xp": 1 + old})
+	var b := _party("bandit", "bandits", "Briganti", at.x, at.y, regs, false, old + (1 if diff == 2 else 0))
 	b["goal"] = "roam"
 
 ## the land the captain is on (while at sea, the one just left)
@@ -598,6 +613,8 @@ func speed(p: Dictionary) -> float:
 			s *= 1.0 + (1.0 / rough - 1.0) * minf(0.6, Eroe.sk(self, "esplorare") / 350.0)
 	else:
 		s *= Cronache.SEASON_FX[Cronache.season(self)][0]
+		if p["goal"] == "flee":
+			s *= 0.78          # who runs away with his spoils on his back can be caught
 	return s
 
 # ---------------------------------------------------------------- time
@@ -634,7 +651,7 @@ func advance(dh: float) -> bool:
 	for p in near:
 		if p["id"] == 0 or p.get("gone", false):
 			continue
-		if at_war("player", p["f"]) and Vector2(p["x"], p["y"]).distance_to(Vector2(m["x"], m["y"])) < 5.0:
+		if at_war("player", p["f"]) and hours >= float(p.get("lost", 0.0)) and Vector2(p["x"], p["y"]).distance_to(Vector2(m["x"], m["y"])) < 5.0:
 			pending = p["id"]
 			encounter.emit(p["id"])
 			return true
@@ -736,7 +753,7 @@ func _nearest_town_id(p: Vector2, rad: float) -> int:
 	return best
 
 func _think(p: Dictionary, around: Array = []) -> void:
-	if p["kind"] == "player":
+	if p["kind"] == "player" or p.get("story", false):
 		return
 	if around.is_empty():
 		around = parties
@@ -794,6 +811,8 @@ func _think(p: Dictionary, around: Array = []) -> void:
 		var d := pos.distance_to(Vector2(o["x"], o["y"]))
 		if d >= bd or o["id"] == p["id"] or o.get("gone", false) or not at_war(p["f"], o["f"]):
 			continue
+		if int(o["id"]) == 0 and hours < float(p.get("lost", 0.0)):
+			continue          # he has lost your track
 		if d < bd:
 			bd = d
 			best = o
@@ -843,6 +862,7 @@ func _think(p: Dictionary, around: Array = []) -> void:
 ## AI armies that meet fight it out with a quick resolution (no field battle needed)
 func _ai_clashes(list: Array, reach: float) -> void:
 	var at := PackedVector2Array()
+	list = list.filter(func(p): return not p.get("story", false))     # nobody steals the tale's villains
 	for p in list:
 		at.append(Vector2(p["x"], p["y"]))
 	var n := at.size()
@@ -903,6 +923,7 @@ func _new_day() -> void:
 	Commercio.new_day(self)
 	Eventi.new_day(self)
 	Politica.decisions_day(self)
+	Esordio.new_day(self)
 	_mood()
 	if vassal_of != "":
 		gold += 60
@@ -1186,7 +1207,11 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 	var allies_regs: Array = []
 	var enemy_regs: Array = e["regs"].duplicate()
 	var helpers: Array = []
+	# neighbours only step in when the captain is outmatched: a fight he can win is his own
+	var hard := power(e) > power(m)
 	for o in parties:
+		if e.get("story", false):
+			break
 		if o["id"] == pid or o["id"] == 0 or o.get("gone", false) or not (o["kind"] == "lord" or o["kind"] == "clan"):
 			continue
 		var d := Vector2(o["x"], o["y"]).distance_to(Vector2(m["x"], m["y"]))
@@ -1196,14 +1221,14 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 			for r in o["regs"]:
 				allies_regs.append(r)
 			helpers.append(int(o["id"]))
-		elif not at_war("player", o["f"]) and at_war(o["f"], e["f"]) and helpers.size() < 2:
+		elif hard and not at_war("player", o["f"]) and at_war(o["f"], e["f"]) and helpers.size() < 2:
 			for r in o["regs"]:
 				allies_regs.append(r)
 			helpers.append(int(o["id"]))
 		elif at_war("player", o["f"]) and not at_war(o["f"], e["f"]) and o["kind"] == "lord":
 			for r in o["regs"]:
 				enemy_regs.append(r)
-	var theirs := {"morale": -Eroe.fx(self, "enemy_morale")}
+	var theirs := {"morale": -Eroe.fx(self, "enemy_morale") + float(DIFF_FX[diff]["heart"]), "hit": float(DIFF_FX[diff]["hit"])}
 	# scouts who know their trade catch the enemy off guard
 	var ambush := false
 	var roll := absi(hash([seed, pid, int(hours)])) % 1000
@@ -1311,11 +1336,17 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 	var lost0: Dictionary = res["lost"][0]
 	var lost1: Dictionary = res["lost"][1]
 	var medic := (0.67 if Cronache.has(self, "medic") else 1.0) * clampf(1.0 - Eroe.fx(self, "heal") - Eroe.sk(self, "medicina") / 1000.0, 0.3, 1.0)
+	medic *= 1.0 - float(DIFF_FX[diff]["back"][0 if res["winner"] == 0 else 1])
 	_battle_practice(e, res)
+	var back := 0
 	for k in lost0:
 		var i := int(k)
 		if i >= 0 and i < m["regs"].size():
-			m["regs"][i]["men"] = maxi(0, int(m["regs"][i]["men"]) - int(int(lost0[k]) * medic))
+			var dead := int(round(int(lost0[k]) * medic))
+			back += int(lost0[k]) - dead
+			m["regs"][i]["men"] = maxi(0, int(m["regs"][i]["men"]) - dead)
+	if back > 0:
+		_note("Fra feriti e sbandati ne tornano %d.", [back])
 	if not e.is_empty():
 		for k in lost1:
 			var i := int(k)
@@ -1410,11 +1441,12 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 		gain_xp(15)
 		morale = maxf(0.0, morale - 12.0)
 		last_loot = []
-		var take := int(gold * 0.3)
+		var take := 0 if e.get("story", false) else int(gold * 0.3)
 		gold -= take
 		rep_txt = "Sconfitta. Persi %d fiorini nella fuga."
 		rep_a = [take]
-		Commercio.rout(self)
+		if not e.get("story", false):
+			Commercio.rout(self)
 		if kind == "garrison":
 			# the assault failed: the camp stands, with what the battle changed
 			Assedi.after_assault(self, -1000 - int(e["id"]), res)
@@ -1426,7 +1458,8 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			m["tx"] = q.x
 			m["ty"] = q.y
 			if not e.is_empty():
-				e["wait"] = 0.0
+				e["lost"] = hours + 30.0
+				e["goal"] = "patrol"
 				var away := _land_near(e["x"], e["y"], 25.0)
 				e["tx"] = away.x
 				e["ty"] = away.y
@@ -1446,7 +1479,11 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			e["gone"] = true
 	parties = parties.filter(func(p): return not p.get("gone", false))
 	_note(rep_txt, rep_a)
-	Sorte.after_battle(self, e, won, res)
+	if e.get("story", false):
+		Esordio.after_battle(self, e, won)
+		parties = parties.filter(func(p): return not p.get("gone", false))
+	else:
+		Sorte.after_battle(self, e, won, res)
 	Ambizioni.check(self)
 	return rep_txt
 
@@ -1479,10 +1516,21 @@ func flee(pid: int) -> String:
 		q = Vector2(m["x"], m["y"]) + away
 		if not passable(q.x, q.y):
 			q = _land_near(m["x"], m["y"], 18.0)
-		e["wait"] = 0.0
+		# he who is left behind loses your track for a day: one escape is one escape, not the first of ten
+		_shake_off(24.0)
+		e["goal"] = "patrol"
+		e["tx"] = e["x"]
+		e["ty"] = e["y"]
 	m["x"] = q.x; m["y"] = q.y; m["tx"] = q.x; m["ty"] = q.y
 	hours += 2.0
 	return "La compagnia ripiega, perdendo qualche uomo."
+
+## whoever is on your heels loses you for some hours
+func _shake_off(h: float) -> void:
+	var m := me()
+	for p in parties:
+		if int(p["id"]) != 0 and at_war("player", p["f"]) and Vector2(p["x"], p["y"]).distance_to(Vector2(m["x"], m["y"])) < 60.0:
+			p["lost"] = hours + h
 
 func autoresolve(pid: int) -> Dictionary:
 	var sim := BattleSim.new()
@@ -1494,7 +1542,7 @@ func autoresolve(pid: int) -> Dictionary:
 
 # ---------------------------------------------------------------- save
 func to_dict() -> Dictionary:
-	return {"v": VERSION, "seed": seed, "hours": hours, "towns": towns, "parties": parties, "gold": gold, "rep": rep,
+	return {"v": VERSION, "seed": seed, "hours": hours, "shape": _shape(), "towns": towns, "parties": parties, "gold": gold, "rep": rep,
 		"wars": wars, "contract": contract, "next_id": next_id, "log": chron, "renown": renown, "rng": rng.state,
 		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "mules": mules, "wagons": wagons, "paid": paid,
 		"deeds": deeds, "ambitions": ambitions, "follow": follow, "victory": victory, "wound": wound, "captive": captive, "companions": companions, "allies": allies, "maps": maps,
@@ -1502,15 +1550,91 @@ func to_dict() -> Dictionary:
 		"prisoners": prisoners, "quests": quests, "workshops": workshops, "targets": targets, "fallen": fallen, "vassal_of": vassal_of,
 		"feast": feast, "court": court, "spouse": spouse, "crime": crime,
 		"inv": inv, "gear": gear, "influence": influence, "influence_f": influence_f, "policies": policies, "army": army,
-		"morale": morale, "siege_camp": siege_camp,
+		"morale": morale, "siege_camp": siege_camp, "story": story,
 		"heroes": heroes, "clans": clans, "lord_prisoners": lord_prisoners, "notables": notables, "decisions": decisions,
 		"ledger": ledger, "orders": orders, "guild": guild, "bank": bank, "holdings": holdings, "news": news, "stored": stored,
 		"voyage": voyage, "ship": ship, "seen": Marshalls.raw_to_base64(seen)}
 
+var whole := false             # the save has been read to the end (a script error stops halfway)
+
+## the fingerprint of the coasts: if a new version draws the world differently, the save knows
+func _shape() -> int:
+	var h := 17
+	for k in range(0, heights.size(), 211):
+		h = (h * 31 + (1 if heights[k] > Mappa.LOW and heights[k] < Mappa.HIGH else 0)) & 0x7fffffff
+	return h
+
+## what a new version no longer knows (a troop, a piece of armour, a good) is taken out before it is read
+static func _known(d: Dictionary) -> void:
+	for p in d.get("parties", []):
+		p["regs"] = (p.get("regs", []) as Array).filter(func(r): return DB.UNITS.has(r.get("type", "")))
+	for t in d.get("towns", []):
+		for key in ["pool", "gar", "garrison"]:
+			if t.get(key) is Dictionary:
+				for u in (t[key] as Dictionary).keys():
+					if not DB.UNITS.has(u):
+						t[key].erase(u)
+			elif t.get(key) is Array:
+				t[key] = (t[key] as Array).filter(func(r): return not (r is Dictionary) or DB.UNITS.has(r.get("type", "")))
+	for u in (d.get("prisoners", {}) as Dictionary).keys():
+		if not DB.UNITS.has(u):
+			d["prisoners"].erase(u)
+	for id in (d.get("inv", {}) as Dictionary).keys():
+		if not Armeria.ITEMS.has(id):
+			d["inv"].erase(id)
+	for s in (d.get("gear", {}) as Dictionary).keys():
+		if str(d["gear"][s]) != "" and not Armeria.ITEMS.has(str(d["gear"][s])):
+			d["gear"][s] = ""
+
+## the coasts have moved under the save: whoever finds himself in the sea is brought to the nearest shore
+func _ashore() -> void:
+	Mappa.label_lands(self)
+	var moved := 0
+	for t in towns + sites:
+		if not passable(float(t["x"]), float(t["y"])):
+			var p := Mappa.snap(self, Vector2(t["x"], t["y"]))
+			t["x"] = p.x
+			t["y"] = p.y
+			moved += 1
+	for p in parties:
+		if not passable(float(p["x"]), float(p["y"])) and not (p["kind"] == "player" and not voyage.is_empty()):
+			var q := Mappa.snap(self, Vector2(p["x"], p["y"]))
+			p["x"] = q.x
+			p["y"] = q.y
+			p["tx"] = q.x
+			p["ty"] = q.y
+	for t in towns + parties:
+		t["land"] = maxi(0, Mappa.land_at(self, Vector2(t["x"], t["y"])))
+	if moved > 0:
+		_note("Le carte sono state ridisegnate: qualche luogo ha cambiato posto.")
+
+## the same captain, with his men, his purse and his gear, in a new world: for saves of a world that this
+## version can no longer read
+static func heir(old: Dictionary) -> Campaign:
+	old = old.duplicate(true)
+	_known(old)
+	var hero0: Dictionary = old.get("hero", {})
+	var c := Campaign.new()
+	c.new_game(int(old.get("seed", 1)) + 1, {"name": str(hero0.get("name", "Il Capitano")), "origin": str(hero0.get("origin", "mercenario")), "look": hero0.get("look", {}), "diff": int(old.get("diff", 1))})
+	var d: Dictionary = JSON.parse_string(JSON.stringify(c.to_dict()))
+	for k in ["hero", "gold", "renown", "inv", "gear", "food", "mules", "wagons", "companions", "morale", "deeds", "cargo", "equip"]:
+		if old.has(k) and typeof(old[k]) in [typeof(d.get(k)), TYPE_FLOAT, TYPE_INT]:
+			d[k] = old[k]
+	var men0: Array = old["parties"][0].get("regs", []) if not (old.get("parties", []) as Array).is_empty() else []
+	if not men0.is_empty():
+		d["parties"][0]["regs"] = men0.map(func(r): return {"type": r["type"], "men": int(r.get("men", 1)), "xp": int(r.get("xp", 0)), "px": int(r.get("px", 0))})
+	var n := Campaign.new()
+	n.from_dict(d)
+	n._note("Il mondo è stato ridisegnato: %s e la sua compagnia ripartono da qui, con uomini, borsa e armi.", [str(hero0.get("name", "Il Capitano"))])
+	return n
+
 func from_dict(d: Dictionary) -> void:
+	whole = false
+	_known(d)
 	seed = int(d["seed"])
 	rng.seed = seed
 	_terrain()
+	var redrawn: bool = d.has("shape") and int(d["shape"]) != _shape()
 	hours = float(d["hours"])
 	towns = d["towns"]
 	parties = d["parties"]
@@ -1541,6 +1665,7 @@ func from_dict(d: Dictionary) -> void:
 		ambitions[k] = int(ambitions[k])
 	follow = str(d.get("follow", "passi"))
 	victory = str(d.get("victory", ""))
+	story = Esordio.load_from(d.get("story", {}))
 	wound = int(d.get("wound", 0))
 	captive = d.get("captive", {})
 	if not captive.is_empty():
@@ -1553,6 +1678,9 @@ func from_dict(d: Dictionary) -> void:
 	for st in sites:
 		st["id"] = int(st["id"])
 		st["used"] = int(st["used"])
+	if redrawn:
+		voyage = d.get("voyage", {})
+		_ashore()
 	Strade.build(self)
 	Mare.load_fix(self, d)
 	Commercio.load_fix(self, d)
@@ -1699,6 +1827,7 @@ func from_dict(d: Dictionary) -> void:
 		for r in p["regs"]:
 			r["men"] = int(r["men"])
 			r["xp"] = int(r["xp"])
+	whole = true
 
 ## what a battle teaches the captain
 func _battle_practice(e: Dictionary, res: Dictionary) -> void:

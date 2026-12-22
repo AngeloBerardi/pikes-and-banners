@@ -99,6 +99,10 @@ var sfy := PackedFloat32Array()
 var satk := PackedInt32Array()      # tick of last blow (for the attack animation)
 var smov := PackedByteArray()       # 1 if moving this tick
 var sdie := PackedInt32Array()      # tick of death
+# the last blow each man took, for the view alone (how he reels, falls or is thrown): no rule reads them
+var shit := PackedInt32Array()      # tick of the blow
+var shx := PackedFloat32Array()     # where it pushed him, as long as it was strong (about metres)
+var shy := PackedFloat32Array()
 var simp := PackedInt32Array()      # tick a rider last ran onto the spears
 var sclimb := PackedInt32Array()
 var gx := PackedFloat32Array()
@@ -335,6 +339,7 @@ func _add_reg(side: int, type: String, men: int, ratio: float, army_idx: int, xp
 		hp.append(float(r.u["hp"]) * (1.0 + xp * 0.06))
 		sreg.append(r.id); sst.append(0); scd.append(rng.randi_range(0, 8)); stg.append(-1)
 		sfx.append(r.face.x); sfy.append(r.face.y); satk.append(-999); smov.append(0); sdie.append(-1)
+		shit.append(-999); shx.append(0.0); shy.append(0.0)
 		simp.append(-999)
 		r.members.append(i)
 	regs.append(r)
@@ -1195,7 +1200,7 @@ func _update_reg(r: Regiment) -> void:
 				if r.engaged and not was and r.run and d < reach + 8.0:
 					r.charge_t = 30
 					_shock(r, t, dir)
-					event.emit("charge", {"reg": r.id})
+					event.emit("charge", {"reg": r.id, "on": t.id, "shock": t.shocked == 80})
 	elif r.order == "hold":
 		r.engaged = r.fight_t > 0 and not shooter
 		# struck from the side or behind, a platoon standing still turns to meet it
@@ -1273,6 +1278,7 @@ func _shock(r: Regiment, t: Regiment, dir: Vector2) -> void:
 	if from_front and (t.braced >= 20 or t.boost == "wall" or t.boost == "brace"):
 		return
 	t.shocked = 80
+	_bowl_over(r, t, dir, chg)
 	t.morale -= chg * 0.07 * (1.0 if from_front else 1.9)
 
 ## besiegers going in head for a breach, the gate or a tower; defenders going out use the gate
@@ -1379,6 +1385,7 @@ func _land_swing(ci: int) -> void:
 		var t := regs[sreg[j]]
 		var dmg := float(r.u["dmg"]) * (2.4 if swing_heavy else 1.1) * rng.randf_range(0.8, 1.25) - float(t.u["armor"]) * (1.0 - float(r.u.get("ap", 0.0))) * (0.3 if swing_heavy else 0.55)
 		hits += 1
+		_blow(j, p.x, p.y, 2.6 if swing_heavy else 0.7)
 		if _killed(j, maxf(1.0, dmg), i):
 			r.kills += 1
 			cap_kills[0] += 1
@@ -1517,6 +1524,7 @@ func _land_shots() -> void:
 						break
 					if blocking:
 						dmg *= 0.35
+				_blow(i, s[4], s[5], 0.9 if s[10] == "ball" else 0.35)
 				_hurt(i, maxf(1.0, dmg), -1)
 				break
 			k += 1
@@ -1646,6 +1654,10 @@ func _land_engine_shot(s: Array) -> void:
 			continue
 		var dmg := rng.randf_range(9.0, 26.0) if stone else rng.randf_range(14.0, 26.0)
 		t.morale -= 1.6 if stone else 0.8
+		if stone:
+			_blow(i, at.x, at.y, 3.6)
+		else:
+			_blow(i, s[4], s[5], 2.4)
 		_killed(i, maxf(1.0, dmg - float(t.u["armor"]) * 0.3), -1)
 		left -= 1
 	if stone:
@@ -1968,6 +1980,7 @@ func _strike(i: int, foe: int, r: Regiment) -> void:
 		else:
 			dmg *= 1.0 + float(r.u.get("vs_foot", 0.0))
 		dmg -= float(t.u["armor"]) * (1.0 - clampf(ap, 0.0, 1.0)) * 0.7
+		_blow(foe, sx[i], sy[i], (0.3 if r.kind() != "cav" else 0.6) + clampf(chg, 0.0, 1.2) * (3.2 if r.kind() == "cav" else 1.2))
 		if t.machine != "" and t.mhp > 0.0:
 			_hit_engine(t, dmg * 0.5)
 		if _killed(foe, maxf(1.0, dmg), i):
@@ -1993,10 +2006,37 @@ func _impale(i: int, foe: int, r: Regiment, t: Regiment) -> bool:
 	var d := float(t.u["dmg"]) * (1.2 + float(t.u["anti_cav"]) * 2.2) * (1.6 if t.boost == "brace" else 1.0) * rng.randf_range(0.7, 1.3) - float(r.u["armor"]) * 0.35
 	scd[i] += 8
 	r.morale -= 0.8
+	_blow(i, sx[foe], sy[foe], 1.2)
 	if _killed(i, maxf(1.0, d), foe):
 		t.kills += 1
 		return true
 	return false
+
+## notes a blow for the view: from where it came and how hard (a thrust 0.3, a horse at the gallop 3)
+func _blow(i: int, fx: float, fy: float, force: float) -> void:
+	if sst[i] != 0 or (shit[i] == tick and Vector2(shx[i], shy[i]).length() > force):
+		return
+	var d := Vector2(sx[i] - fx, sy[i] - fy)
+	d = d.normalized() * force if d.length_squared() > 0.0001 else Vector2(0, force)
+	shit[i] = tick
+	shx[i] = d.x
+	shy[i] = d.y
+
+## the front ranks take the weight of a charge: who stood nearest is bowled over
+func _bowl_over(r: Regiment, t: Regiment, dir: Vector2, chg: float) -> void:
+	var side := Vector2(-dir.y, dir.x)
+	var half := r.front_width() * 0.5 + 1.5
+	for j in t.members:
+		if sst[j] != 0:
+			continue
+		var rel := Vector2(sx[j], sy[j]) - r.pos
+		var ahead := rel.dot(dir)
+		if absf(rel.dot(side)) > half or ahead < -3.0 or ahead > 9.0:
+			continue
+		var k := 1.0 - clampf(ahead, 0.0, 9.0) / 9.0
+		var q := absf(fmod(j * 0.6180339, 1.0))      # no die is thrown: the view must not change the battle
+		if q < 0.35 + 0.5 * k:
+			_blow(j, sx[j] - dir.x + side.x * (q - 0.5) * 0.7, sy[j] - dir.y + side.y * (q - 0.5) * 0.7, (0.7 + 1.5 * q) * (0.6 + 0.6 * k) * clampf(chg / 45.0, 0.6, 1.4))
 
 func _hurt(i: int, dmg: float, by: int) -> void:
 	_killed(i, dmg, by)

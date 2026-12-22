@@ -47,10 +47,20 @@ func _ready() -> void:
 			var lw: Node = load("res://scripts/tools/look_world.gd").new()
 			lw.out = a.substr(8)
 			add_child(lw)
+		if a == "--firsthour" or a.begins_with("--firsthour="):
+			var fh: Node = load("res://scripts/tools/first_hour.gd").new()
+			fh.out = a.get_slice("=", 1) if a.contains("=") else ""
+			add_child(fh)
 		if a == "--fingers":
 			add_child(load("res://scripts/tools/fingers.gd").new())
 		if a == "--playtest" or a.begins_with("--playtest="):
 			add_child(load("res://scripts/tools/playtest.gd").new())
+		if a.begins_with("--soak="):
+			add_child(load("res://scripts/tools/soak.gd").new())
+		if a.begins_with("--action="):
+			var lx: Node = load("res://scripts/tools/look_action.gd").new()
+			lx.out = a.substr(9)
+			add_child(lx)
 		if a.begins_with("--hud="):
 			var lh: Node = load("res://scripts/tools/look_hud.gd").new()
 			lh.out = a.substr(6)
@@ -63,6 +73,15 @@ func _ready() -> void:
 			add_child(u)
 
 func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST:
+			Game.leaving()
+		NOTIFICATION_APPLICATION_RESUMED:
+			Game.returning()
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			# in a browser this is the only word that comes before the page is closed
+			if OS.has_feature("web") and Game.campaign and Game.where == "world":
+				Game.save_campaign()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if Game.screen and Game.screen.has_method("back"):
 			Game.screen.back()
@@ -217,6 +236,22 @@ func smoke() -> void:
 	await tree.create_timer(0.6).timeout
 	b._set_direct(false)
 	print("smoke: battle ticks ", b.sim.tick)
+	# a call comes in the middle of the fight: the battle waits, and it is not a crash
+	if b.sim.phase == "battle":
+		b.paused = false
+		Game.leaving()
+		var calm: bool = b.paused and not Settings.in_battle
+		Game.returning()
+		print("smoke: phone taken away ", calm and Settings.in_battle)
+		if not calm or not Settings.in_battle:
+			print("smoke: FAIL phone taken away")
+		b.paused = false
+	# the last look at the field, as a player sees it
+	Game.tool_mode = false
+	b.sim.winner = 0
+	b._finale()
+	await tree.create_timer(0.4).timeout
+	Game.tool_mode = true
 	b._show_end()
 	Game.battle_finished(b.sim.results())
 	await tree.create_timer(0.3).timeout
@@ -298,6 +333,31 @@ func smoke() -> void:
 	w.relook()
 	w.close_book()
 	await _pager_check(w)
+	# to disk aside, while the map goes on, and back
+	c.gold += 7
+	Game._write_aside()
+	Game.save_campaign()
+	var purse := c.gold
+	var back := Game.load_campaign() and Game.campaign.gold == purse
+	Game.campaign = c
+	print("smoke: saved aside and read again ", back)
+	if not back:
+		print("smoke: FAIL saved aside")
+	# entrances and great moments, which the tools otherwise skip
+	Game.tool_mode = false
+	w._open_town(0)
+	await tree.create_timer(0.6).timeout
+	w.view.life.join(["recruit", "militia"])
+	Honour.promoted(w, "recruit", "militia", 4)
+	await tree.create_timer(0.5).timeout
+	Honour.level(w, c)
+	c.last_loot = ["spada_arme", "elmo"]
+	await tree.create_timer(0.8).timeout
+	w._close()
+	w._loot_panel()
+	await tree.create_timer(0.6).timeout
+	w._close()
+	Game.tool_mode = true
 	for tab in ["reclute", "mercato", "bottega", "condotta"]:
 		w._open_town(0, tab)
 	c.towns[0]["tourney"] = c.day() + 5

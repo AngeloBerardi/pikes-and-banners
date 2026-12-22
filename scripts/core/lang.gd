@@ -225,8 +225,6 @@ const EN := {
 	"Crediti": "Credits",
 	"Ultimo salvataggio": "Last save",
 	"%s  ·  livello %d  ·  %d uomini  ·  %d fiorini  ·  giorno %d": "%s  ·  level %d  ·  %d men  ·  %d florins  ·  day %d",
-	"L'ultima battaglia si è chiusa di colpo. La grafica è scesa a «%s». Apri il registro e mandami uno screenshot.": "The last battle closed suddenly. Graphics were lowered to \"%s\". Open the log and send me a screenshot.",
-	"Apri il registro": "Open the log",
 	"%d giorni": "%d days",
 	"La festa": "The feast",
 	"Signori e musici": "Lords and minstrels",

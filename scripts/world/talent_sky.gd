@@ -98,15 +98,6 @@ static func build(book: Libro, body: Control) -> void:
 	row.add_child(side)
 	var v := UI.vbox(6)
 	side.add_child(v)
-	var tabs := UI.hbox(6)
-	for t in [["", "Talenti"], ["abilita", "Indole"]]:
-		var key: String = t[0]
-		var tb := UI.tab_button(L.t(t[1]), func():
-			book.sub = key
-			book._refresh(), key == "", "", 0, 44, 13)
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tabs.add_child(tb)
-	v.add_child(tabs)
 	var face := TextureRect.new()
 	face.texture = Portraits.captain(h["look"], 220)
 	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

@@ -117,9 +117,10 @@ func _ready() -> void:
 	Settings.crumb("interfaccia costruita")
 	RenderingServer.frame_post_draw.connect(_frame_drawn)
 	RenderingServer.frame_pre_draw.connect(_frame_start)
+	# deploying, there must be room around them to choose from; the battle then begins closer
+	dist = _home_dist(1.5, 86.0)
 	pivot = _home()
 	yaw = 0.0
-	dist = HOME_DIST
 	ov_back = {"p": pivot, "d": dist}
 	if sim.siege and sim.def_side == 0:
 		# from inside the town, looking out over our own walls
@@ -134,12 +135,45 @@ func _ready() -> void:
 		_toast(L.t("In guardia!"))
 	if cfg.get("lesson", false):
 		Lessons.battle(self)
+	elif cfg.get("first", false):
+		Lessons.first(self)
 
-## where the view opens: the whole of your zone in the free part of the screen, between the top bar and
-## the cards (it used to look at the middle of the field, with your men behind the cards)
+## where the view opens: your men in the free part of the screen, between the top bar, the orders on the
+## left and the cards. As near as the size of the army allows: a company of thirty is seen in the face,
+## a host fills the same frame from higher up (from 185 metres thirty men were thirty dots)
 const HOME_DIST := 185.0
+const NEAR_DIST := 44.0
+
+## the ground your platoons stand on
+func _host() -> Rect2:
+	var box := Rect2()
+	var first := true
+	for r in sim.regs:
+		if r.side != 0 or r.ally or r.alive <= 0:
+			continue
+		var half := maxf(r.front_width() * 0.5, 1.5)
+		var one := Rect2(r.pos - Vector2(half, 1.0), Vector2(half * 2.0, r.depth() + 2.0))
+		box = one if first else box.merge(one)
+		first = false
+	return box if not first else sim.deploy_zone(0)
+
+## `wide`: how much ground around them is wanted too
+func _home_dist(wide_by := 1.0, near := NEAR_DIST) -> float:
+	var box := _host()
+	var aspect := 1.78
+	if is_inside_tree():
+		var s := get_viewport_rect().size
+		aspect = s.x / maxf(1.0, s.y)
+	# the orders and the margins take almost half of the width; the depth is seen foreshortened
+	var wide := box.size.x / (2.0 * tan(deg_to_rad(20.0)) * aspect * 0.52)
+	var deep := box.size.y * 0.6 / (2.0 * tan(deg_to_rad(20.0)) * 0.42)
+	return clampf((maxf(wide, deep) + 8.0) * wide_by, near, HOME_DIST)
+
 func _home() -> Vector3:
-	return Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 3.0)
+	var box := _host()
+	var d := dist
+	# a little to the left and towards us: the orders cover the left side, the cards the bottom
+	return Vector3(box.get_center().x - d * 0.09, 0, box.get_center().y + d * 0.05)
 
 func _exit_tree() -> void:
 	Sfx.music("")
@@ -351,8 +385,9 @@ func _keys_pan(delta: float) -> void:
 		v.y += 1.0
 	if v == Vector2.ZERO or Input.is_key_pressed(KEY_CTRL):
 		return
-	flying = false
+	_by_hand()
 	ov_on = false
+	hands_t = 0.0
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 	var rt := Vector3(cos(yaw), 0, -sin(yaw))
 	pivot += (rt * v.x - fwd * v.y) * delta * dist * 0.9
@@ -379,11 +414,17 @@ func _process(delta: float) -> void:
 	drama_t = maxf(0.0, drama_t - delta)
 	moment_cd = maxf(0.0, moment_cd - delta)
 	_keys_pan(delta)
+	_peek(delta)
+	_edge_pan(delta)
+	_follow_men(delta)
+	if ended and end_panel == null:
+		yaw += delta * 0.16
 	if flying:
 		var k := 1.0 - exp(-delta * 5.0)
 		pivot = pivot.lerp(goal_pivot, k)
 		dist = lerpf(dist, goal_dist, k)
-		if pivot.distance_to(goal_pivot) < 0.6 and absf(dist - goal_dist) < 0.8:
+		# (the height is the ground's business: compared too, a flight over a hill never ended)
+		if Vector2(pivot.x - goal_pivot.x, pivot.z - goal_pivot.z).length() < 0.6 and absf(dist - goal_dist) < 0.8:
 			flying = false
 	_hover(delta)
 	view.selected = {}
@@ -439,6 +480,117 @@ func _moment(kind: String, title: String, line: String, tint: Color, glyph := ""
 	if slow and Settings.drama and not paused:
 		drama_t = 1.2
 
+## the eye goes in among the men for a moment, then back where it was; never while a finger is on the
+## field, never if the player has just moved the view himself
+var peek_t := 0.0               # real seconds before the eye goes back
+var peek_back := {}
+var peek_auto := false
+var hands_t := 9.0              # real seconds since the player last touched the field
+
+func _look_at_fight(at: Vector2, secs: float) -> void:
+	if not Settings.drama or Settings.lean_battle or sim.direct or paused or hands_t < 2.0 or not touches.is_empty() or peek_t > 0.0 or ov_on:
+		return
+	if sim.siege or Game.tool_mode:
+		return
+	var close := clampf(dist * 0.55, 24.0, 44.0)
+	if dist < close * 1.25:
+		return
+	peek_back = {"p": pivot, "d": dist}
+	peek_auto = auto_eye
+	peek_t = secs
+	_fly_to(Vector3(at.x, 0, at.y + 2.0), close)
+
+## Until you move the view yourself, the eye goes with your men and closes in on those who fight: you give
+## an order and you see what comes of it. Choosing All when they are out of sight gives the view back to it.
+var auto_eye := false
+
+func _by_hand() -> void:
+	flying = false
+	auto_eye = false
+
+func _follow_men(delta: float) -> void:
+	if not auto_eye or sim.phase != "battle" or sim.direct or flying or peek_t > 0.0 or ov_on or ended or not touches.is_empty() or hands_t < 0.8:
+		return
+	var c := Vector2.ZERO
+	var w := 0.0
+	var busy := false
+	var those: Array = []
+	for id in _mine():
+		var r: Regiment = sim.regs[id]
+		if not r.is_active() or r.captain or r.mstate == Regiment.M.ROUTING:
+			continue
+		var k := float(r.alive) * (4.0 if r.engaged else 1.0)
+		busy = busy or r.engaged
+		c += view.centroid(r) * k
+		w += k
+		those.append(r)
+	if w <= 0.0:
+		return
+	c /= w
+	var far := 0.0
+	for r in those:
+		if r.engaged or not busy:
+			far = maxf(far, view.centroid(r).distance_to(c) + r.front_width() * 0.5)
+	var want := clampf(far * 1.7 + (26.0 if busy else 34.0), 34.0, 125.0)
+	var to := Vector3(c.x - dist * 0.05, 0, c.y - dist * (0.02 if busy else 0.1))
+	var step := (to - Vector3(pivot.x, 0, pivot.z)) * (1.0 - exp(-delta * 1.1))
+	pivot += step.limit_length(10.0 * maxf(1.0, speed) * delta)
+	dist = move_toward(dist, want, delta * 7.0)
+
+func _peek(delta: float) -> void:
+	hands_t += delta
+	if not touches.is_empty():
+		hands_t = 0.0
+	if peek_t <= 0.0:
+		return
+	if hands_t < 0.1:
+		peek_t = 0.0            # he took the view back: it is his
+		return
+	peek_t -= delta
+	if peek_t <= 0.0 and end_panel == null and not ended and not peek_auto:
+		_fly_to(peek_back["p"], peek_back["d"])
+
+## the field is decided: a last look at those who hold it, then the reckoning. A tap goes straight there
+var ended := false
+
+func _finale() -> void:
+	ended = true
+	var won := sim.winner == 0
+	Sfx.play("cheer" if won else "drum", 1.0)
+	if Settings.lean_battle or Game.tool_mode:
+		_show_end()
+		return
+	if sim.direct:
+		_set_direct(false)
+	sel.clear()
+	var best: Regiment = null
+	for r in sim.regs:
+		if r.side == sim.winner and r.is_active() and not r.captain and r.machine == "" and (best == null or r.alive > best.alive):
+			best = r
+	for w in [tray, quick, minimap, foe_box, start_btn]:
+		if w:
+			var tw: Tween = (w as Control).create_tween()
+			tw.tween_property(w, "modulate:a", 0.0, 0.3)
+	drama_t = 0.0
+	peek_t = 0.0
+	if best:
+		var c := view.centroid(best)
+		_fly_to(Vector3(c.x, 0, c.y), 21.0)
+	var skip := Control.new()
+	skip.set_anchors_preset(Control.PRESET_FULL_RECT)
+	skip.gui_input.connect(func(e: InputEvent):
+		if e is InputEventScreenTouch and e.pressed or e is InputEventMouseButton and e.pressed:
+			_show_end()
+			skip.queue_free())
+	add_child(skip)
+	if moment:
+		moment.show_moment(L.t("Vittoria!") if won else L.t("Sconfitta"), L.t("Il campo è vostro") if won else L.t("Il campo è del nemico"), UI.BRASS if won else UI.RED.lightened(0.2), "flag" if won else "skull")
+	get_tree().create_timer(3.4 if won else 2.4).timeout.connect(func():
+		if is_instance_valid(self) and is_inside_tree():
+			_show_end()
+			if is_instance_valid(skip):
+				skip.queue_free())
+
 ## a notice at most once every few seconds for the same kind of thing
 func _say(kind: String, text: String, every := 60) -> void:
 	if sim.tick - int(said.get(kind, -1000)) >= every:
@@ -455,7 +607,14 @@ func _on_event(kind: String, d: Dictionary) -> void:
 			if sim.regs[d["reg"]].pos.distance_to(Vector2(pivot.x, pivot.z)) < dist * 1.5:
 				Sfx.play("volley", 0.6)
 		"charge":
-			if sim.regs[d["reg"]].side == 0:
+			var who: Regiment = sim.regs[d["reg"]]
+			var on: Regiment = sim.regs[int(d.get("on", d["reg"]))]
+			var hard: bool = d.get("shock", false)
+			view.shock(who, on, hard)
+			Sfx.play("charge", 1.0 if hard else 0.6)
+			if hard and who.kind() == "cav":
+				_look_at_fight(who.pos.lerp(on.pos, 0.6), 1.5)
+			if who.side == 0:
 				Sfx.play("horn", 0.7)
 				_moment("charge", L.t("Carica!"), L.unit_name(sim.regs[d["reg"]].type), UI.BRASS, "charge", false, 6.0)
 		"flank":
@@ -535,7 +694,7 @@ func _on_event(kind: String, d: Dictionary) -> void:
 			Sfx.play("clang", 1.0)
 			_say("parry", L.t("Parata!"), 15)
 		"over":
-			_show_end()
+			_finale()
 
 # ---------------------------------------------------------------- hud
 func _build_hud() -> void:
@@ -772,7 +931,7 @@ func _build_minimap() -> void:
 		elif e is InputEventMouseButton and e.pressed:
 			pos = e.position
 		if pos.x >= 0.0:
-			flying = false
+			_by_hand()
 			pivot.x = pos.x / minimap.size.x * sim.W
 			pivot.z = pos.y / minimap.size.y * sim.H
 			minimap.accept_event())
@@ -1202,6 +1361,8 @@ func _hud_update(delta: float) -> void:
 			if r.engaged and r.fight_t > 0 and not r.is_ranged() and not r.captain:
 				clashed = true
 				_moment("clash", L.t("Lo scontro!"), L.t("Le prime file sono alle mani"), UI.BRASS, "swords", true)
+				Sfx.play("charge", 0.7)
+				_look_at_fight(r.pos, 1.6)
 				break
 	for pg in pings:
 		pg["t"] = float(pg["t"]) + delta
@@ -1236,7 +1397,7 @@ func _hud_update(delta: float) -> void:
 	cmd_bar.refresh()
 	if foe_box:
 		# who he is and what to do about it; a tap opens the rest. In battle he is out of the way
-		foe_box.visible = sim.phase == "deploy"
+		foe_box.visible = sim.phase == "deploy" and not cfg.get("first", false)      # the first battle has its guide there
 		if foe_box.visible and foe_desc.visible != foe_open:
 			foe_desc.visible = foe_open
 			foe_extra[0].visible = foe_open
@@ -1284,7 +1445,18 @@ func _start() -> void:
 		n += 1
 	if n > 0 and not sim.siege:
 		ov_on = false
-		_fly_to(Vector3(c.x / n, 0, c.y / n - 10.0), 105.0)
+		c /= n
+		# as near as your men allow, but with the nearest enemy in sight: he is the next thing to touch
+		var foe := Vector2(c.x, c.y - 60.0)
+		var fd := INF
+		for r in sim.regs:
+			if r.side == 1 and not r.captain and r.is_active() and r.pos.distance_to(c) < fd:
+				fd = r.pos.distance_to(c)
+				foe = r.pos
+		var near := clampf(maxf(_home_dist() * 0.85, minf(fd, 120.0) * 0.62), 38.0, 105.0)
+		var look := c.lerp(foe, 0.22 if fd < 140.0 else 0.08)
+		_fly_to(Vector3(look.x - near * 0.06, 0, look.y), near)
+		auto_eye = not Game.tool_mode
 	Sfx.play("horn", 1.0)
 	if sim.obj.x >= 0.0:
 		_moment("start", L.t("Avanti!"), L.t("Prendete il colle al centro: chi lo tiene toglie il coraggio al nemico"), UI.BRASS, "flag")
@@ -1454,6 +1626,7 @@ func _on_carry(id: int, at: Vector2, phase: int) -> void:
 		return
 	drag_mode = "carry"
 	var out := at.y < tray.global_position.y
+	_finger = at if out else size * 0.5          # still among the cards: the view stays
 	if phase < 2:
 		if out:
 			_preview(at)
@@ -1558,12 +1731,13 @@ func _on_field_input(e: InputEvent) -> void:
 	Settings.stage("tocco sul campo")
 	var pc := _pc()
 	if e is InputEventMouseButton:
+		hands_t = 0.0
 		var mb := e as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			flying = false
+			_by_hand()
 			dist = clampf(dist * 0.9, DIST_MIN, DIST_MAX)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			flying = false
+			_by_hand()
 			dist = clampf(dist * 1.1, DIST_MIN, DIST_MAX)
 		elif pc and mb.button_index == MOUSE_BUTTON_RIGHT:
 			if mb.pressed:
@@ -1594,7 +1768,7 @@ func _on_field_input(e: InputEvent) -> void:
 			else:
 				yaw -= mm.relative.x * 0.008
 		elif mm.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
-			flying = false
+			_by_hand()
 			ov_on = false
 			if Input.is_key_pressed(KEY_SHIFT):
 				yaw -= mm.relative.x * 0.008
@@ -1707,14 +1881,14 @@ func _hover(delta: float) -> void:
 			Input.vibrate_handheld(18)
 
 func _pan(rel: Vector2) -> void:
-	flying = false
+	_by_hand()
 	var k := dist / 600.0
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 	var rt := Vector3(cos(yaw), 0, -sin(yaw))
 	pivot += (-rt * rel.x + fwd * rel.y) * k * float(svc.stretch_shrink) * 0.5
 
 func _two_start() -> void:
-	flying = false
+	_by_hand()
 	var p := touches.values()
 	pinch0 = (p[0] as Vector2).distance_to(p[1])
 	twist0 = ((p[1] as Vector2) - (p[0] as Vector2)).angle()
@@ -1931,11 +2105,13 @@ func _center_on_sel() -> void:
 	c /= sel.size()
 	ov_on = false
 	_fly_to(Vector3(c.x, 0, c.y), dist)
+	if sim.phase == "battle" and not Game.tool_mode and sel.size() == _mine().size():
+		auto_eye = true
 
 func _toggle_overview() -> void:
 	if ov_on:
 		ov_on = false
-		_fly_to(ov_back.get("p", _home()), float(ov_back.get("d", 105.0)))
+		_fly_to(ov_back.get("p", _home()), float(ov_back.get("d", _home_dist())))
 	else:
 		ov_back = {"p": pivot, "d": dist}
 		ov_on = true
@@ -2070,7 +2246,35 @@ func _line_plan(screen: Vector2) -> Array:
 		x += share + gap
 	return out
 
+## a platoon (or a line) held at the edge of the screen pulls the view along: with the eye close to a small
+## company, the whole field is still within reach of one finger
+const EDGE := 76.0
+var _finger := Vector2.ZERO
+
+func _edge_pan(delta: float) -> void:
+	if not (carrying or rc_drag or (dragging and drag_mode in ["move", "line"])):
+		return
+	var s := size
+	var v := Vector2.ZERO
+	if _finger.x < EDGE:
+		v.x = -1.0 + _finger.x / EDGE
+	elif _finger.x > s.x - EDGE:
+		v.x = 1.0 - (s.x - _finger.x) / EDGE
+	if _finger.y < EDGE:
+		v.y = 1.0 - _finger.y / EDGE
+	elif not carrying and _finger.y > tray.global_position.y - EDGE * 0.6:
+		v.y = -clampf((_finger.y - tray.global_position.y + EDGE * 0.6) / EDGE, 0.0, 1.0)
+	if v.length() < 0.08:
+		return
+	_by_hand()
+	ov_on = false
+	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
+	var rt := Vector3(cos(yaw), 0, -sin(yaw))
+	pivot += (rt * v.x + fwd * v.y) * maxf(dist, 50.0) * 0.9 * minf(delta, 0.05)
+	_preview(_finger)
+
 func _preview(screen: Vector2) -> void:
+	_finger = screen
 	var plan := _line_plan(screen)
 	var slots: Array = []
 	var arr: Array = []

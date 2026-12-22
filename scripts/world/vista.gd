@@ -18,6 +18,9 @@ var _plot := 13.0                  # radius of the flat top the place stands on
 var _high := 5.0
 var _road: Array = []              # [Vector2, ...] from the gate to the foreground
 var _fires: Array = []
+var _spots: Array = []
+var life: VistaLife                # the people who move about it
+var _in := 1.0                      # 0..1, the eye coming in as you arrive
 
 ## spec: kind ("town", "castle", "village", "abbey", "inn", "ruin", "lair"), seed, banner, capital,
 ## hour, weather, camp (bool), panel (share of the width covered on the left), drift (bool), season
@@ -80,8 +83,17 @@ func _ready() -> void:
 	_roadway(world)
 	_place(world, kind)
 	_green(world, kind)
+	life = VistaLife.new()
+	world.add_child(life)
+	life.setup(self, _road)
 	if spec.get("camp", false):
 		_camp(world)
+	if kind in ["town", "castle", "village", "abbey", "inn"]:
+		life.walkers(4 if kind == "town" else 2)
+	if spec.has("company"):
+		life.march_in(spec["company"], _spots)
+	if spec.get("arrive", false):
+		_in = 0.0
 	cam = Camera3D.new()
 	cam.fov = 38.0
 	cam.far = 600.0
@@ -91,12 +103,26 @@ func _ready() -> void:
 	_aim = Vector3(0.0, _high * 0.75 + 1.6, -3.0)
 	_aim_camera(0.0)
 	set_process(true)
+	if spec.get("arrive", false):
+		var veil := ColorRect.new()
+		veil.color = Color(0.04, 0.035, 0.03)
+		veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		get_parent().add_child.call_deferred(veil)
+		veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		veil.ready.connect(func():
+			# above the view, below the menu that is about to be laid over it
+			veil.get_parent().move_child(veil, get_index() + 1)
+			var tw := veil.create_tween()
+			tw.tween_interval(0.1)
+			tw.tween_property(veil, "color:a", 0.0, 0.45)
+			tw.tween_callback(veil.queue_free))
 
 func _exit_tree() -> void:
 	holding = maxi(0, holding - 1)
 
 func _process(delta: float) -> void:
 	_t += delta
+	_in = minf(1.0, _in + minf(delta, 0.1) / 2.8)
 	_aim_camera(_t)
 	for f in _fires:
 		(f as OmniLight3D).light_energy = 1.2 + 0.35 * sin(_t * 11.0) + 0.2 * sin(_t * 23.0)
@@ -105,8 +131,10 @@ func _aim_camera(t: float) -> void:
 	if cam == null:
 		return
 	var sway := Vector3(sin(t * 0.11) * 2.2, sin(t * 0.07) * 0.5, cos(t * 0.09) * 1.0) if spec.get("drift", true) else Vector3.ZERO
-	cam.position = _eye + sway
-	cam.look_at(_aim, Vector3.UP)
+	# you arrive: the eye comes down the road with the company, from the open country to the gate
+	var far := pow(1.0 - _in, 3.0)
+	cam.position = _eye + sway + Vector3(9.0, 5.0, 17.0) * far
+	cam.look_at(_aim + Vector3(3.0, 1.0, 10.0) * far, Vector3.UP)
 	# slide the picture so the place sits in the free part of the screen, beside the menu
 	var panel: float = spec.get("panel", 0.0)
 	var aspect := size.x / maxf(1.0, size.y)
@@ -543,17 +571,18 @@ func _camp(world: Node3D) -> void:
 		banner.position = _at(o + Vector2(3.4, 2.6), 0.0)
 		banner.scale = Vector3.ONE * 0.6
 		world.add_child(banner)
+	# with a company of your own, the men in camp are the kinds you really lead
+	var mates: Array = spec.get("mates", [])
+	if spec.has("mates"):
+		men = men.slice(0, mini(men.size(), mates.size() + 1))
+		for k in range(1, men.size()):
+			men[k] = [mates[(k * 5) % mates.size()], men[k][1], men[k][2]]
+	if spec.has("company"):
+		# they are still on the road: each will walk to his place
+		_spots = men.map(func(m): return [o + m[1], m[2]])
+		men = []
 	for m in men:
-		var s := MeshInstance3D.new()
-		s.mesh = MeshKit.tint(Figures.soldier(m[0], true), col)
-		if m[0] == "captain" and not look.is_empty():
-			s.mesh = HeroFigure.rider(look)
-		s.material_override = mat
-		var p: Vector2 = o + m[1]
-		s.position = _at(p, 0.0)
-		s.rotation.y = m[2]
-		s.scale = Vector3(0.92, 0.92, 0.92)
-		world.add_child(s)
+		life.stand("hero" if m[0] == "captain" and not look.is_empty() else m[0], o + m[1], m[2])
 	var fire := OmniLight3D.new()
 	fire.light_color = Color(1.0, 0.62, 0.26)
 	fire.omni_range = 6.0

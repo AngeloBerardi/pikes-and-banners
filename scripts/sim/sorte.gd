@@ -117,3 +117,4 @@ static func _free(c: Campaign, days: int) -> void:
 		m["y"] = q.y
 		m["tx"] = q.x
 		m["ty"] = q.y
+	c._shake_off(48.0)

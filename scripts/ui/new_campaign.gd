@@ -120,7 +120,7 @@ func _card(title: String, desc: String, on: bool, cb: Callable) -> Button:
 
 func _go() -> void:
 	var n := captain_name.strip_edges()
-	Game.new_campaign({"name": n if n != "" else L.t("Il Capitano"), "origin": ORIGINS[origin][0], "diff": diff, "look": editor.look})
+	Game.new_campaign({"name": n if n != "" else L.t("Il Capitano"), "origin": ORIGINS[origin][0], "diff": diff, "look": editor.look, "story": true})
 
 func back() -> void:
 	Game.goto("menu")

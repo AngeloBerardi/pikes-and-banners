@@ -194,6 +194,28 @@ static func open_slots(c: Campaign, n: Dictionary) -> int:
 static func slot_cost(c: Campaign, s: Dictionary) -> int:
 	return int(DB.unit(s["type"])["cost"] * int(s["men"]) / 10.0 * (1.0 - Eroe.fx(c, "recruit") - 0.03 * Eroe.old_level(c, "carisma")))
 
+## everybody a place has to offer, as far as purse and room go: {men, cost}. `hire` false only counts
+static func recruit_all(c: Campaign, home: String, hire: bool) -> Dictionary:
+	var out := {"men": 0, "cost": 0}
+	var room := Truppe.room(c)
+	var purse := c.gold
+	for n in notables_at(c, home):
+		for k in open_slots(c, n):
+			var s: Dictionary = n["slots"][k]
+			if s.is_empty():
+				continue
+			var cost := slot_cost(c, s)
+			var men := mini(int(s["men"]), room)
+			if men <= 0 or cost > purse:
+				continue
+			if hire and recruit(c, int(n["id"]), k) != "":
+				continue
+			room -= men
+			purse -= cost
+			out["men"] += men
+			out["cost"] += cost
+	return out
+
 static func recruit(c: Campaign, nid: int, slot: int) -> String:
 	var n: Dictionary = c.notables[nid]
 	if slot >= open_slots(c, n):

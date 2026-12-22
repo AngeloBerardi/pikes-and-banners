@@ -52,7 +52,7 @@ func _tree_rules() -> void:
 func _troops_and_talents() -> void:
 	var c := Campaign.new()
 	c.new_game(4242)
-	check(Truppe.men(c) <= 20 and Truppe.men(c) >= 10, "company: starts with a handful of men (%d)" % Truppe.men(c))
+	check(Truppe.men(c) <= 30 and Truppe.men(c) >= 20, "company: starts with a handful of men (%d)" % Truppe.men(c))
 	# talents: the first row is open, the next one needs three points in the branch
 	c.hero["lvl"] = 8
 	var cap0 := Truppe.cap(c)
@@ -346,6 +346,9 @@ func _initialize() -> void:
 	_large_world()
 	_presets()
 	_placing()
+	_story()
+	_doors()
+	_saves()
 	_tongues()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
@@ -354,6 +357,72 @@ func _initialize() -> void:
 
 ## ready-made lines of battle: everybody has a place inside the zone, and the lines differ
 ## deployment: anywhere on your side, facing kept, formation and width seen at once, nobody out of the field
+## the first hour: every beat leads to the next, near at hand, and nothing can end it early
+func _story() -> void:
+	for sd in [3, 77, 4242, 999]:
+		var c := Campaign.new()
+		c.new_game(sd)
+		Esordio.begin(c)
+		var at := Vector2(c.me()["x"], c.me()["y"])
+		check(Esordio.on(c) and not c.party_by_id(c.pending).is_empty(), "story: it opens with an ambush")
+		check((c.battle_cfg(c.pending, 200)["helpers"] as Array).is_empty(), "story: the first fight is the captain's own")
+		var res := {"winner": 1, "lost": [{0: 9, 1: 7, 2: 5}, {}], "kills": [0, 0]}
+		c.apply_battle(c.pending, res)
+		check(c.captive.is_empty() and c.gold >= 400 and Truppe.men(c) >= 18 and c.story["at"] == "villaggio", "story: losing the ambush costs men, not the campaign")
+		var p := Meta.point(c, Meta.now(c)["place"])
+		check(p.distance_to(at) < 80.0, "story: the village is near (%.0f)" % p.distance_to(at))
+		Esordio.accept(c, true)
+		var boss: int = c.story["boss"]
+		check(Meta.now(c)["place"] == {"party": boss}, "story: the chief is the next goal")
+		c = _reborn(c)
+		check(c.story["boss"] == boss and c.story["at"] == "capo", "story: it survives a save")
+		c.advance(48.0)
+		check(not c.party_by_id(boss).is_empty(), "story: nobody else beats the chief")
+		c.apply_battle(boss, {"winner": 0, "lost": [{}, {0: 13, 1: 7}], "kills": [20, 0]})
+		check(c.story["at"] == "citta" and Meta.now(c)["place"].has("town"), "story: his letter leads to town")
+		Esordio.contract(c, true)
+		check(not Esordio.on(c) and not c.contract.is_empty(), "story: it ends with a contract")
+		check(not Meta.now(c).is_empty(), "story: and there is still something to do")
+		check(c.parties.filter(func(q): return q["kind"] == "bandit" and Vector2(q["x"], q["y"]).distance_to(Vector2(c.me()["x"], c.me()["y"])) < 130.0).size() >= 2, "story: there are bands within reach")
+
+## places and books that open one at a time, once each, and never close again
+func _doors() -> void:
+	var old := Campaign.new()
+	old.new_game(8)
+	check(Aperture.DOORS.keys().all(func(d): return Aperture.open(old, d)), "doors: a campaign without the tale has them all open")
+	var c := Campaign.new()
+	c.new_game(8)
+	Esordio.begin(c)
+	Aperture.check(c)
+	check(not Aperture.open(c, "affari") and not Aperture.open(c, "dominio") and not Aperture.open(c, "banco"), "doors: a new captain has two books")
+	check(not Aperture.next(c).is_empty(), "doors: the town says what comes next")
+	Ambizioni.count(c, "wins", 2)
+	check(Aperture.open(c, "armaiolo"), "doors: two victories bring the armourer")
+	Ambizioni.count(c, "trade", 250)
+	check(Aperture.open(c, "affari") and Aperture.open(c, "gilda"), "doors: a merchant gets the book of trade and the guild")
+	var told := c.chron.size()
+	Aperture.check(c)
+	check(c.chron.size() == told, "doors: each opening is told once")
+	c = _reborn(c)
+	c.deeds["wins"] = 0
+	check(Aperture.open(c, "armaiolo"), "doors: open for good, across saves")
+	c.ambitions["passi"] = 99
+	Aperture.check(c)
+	check(Aperture.DOORS.keys().all(func(d): return Aperture.open(c, d)), "doors: after the first steps nothing is closed")
+	# the whole place at once
+	var home := "t%d" % int(c.story["town"])
+	c.gold = 5000
+	var could := Borghi.recruit_all(c, home, false)
+	var before := Truppe.men(c)
+	var got := Borghi.recruit_all(c, home, true)
+	check(int(got["men"]) == int(could["men"]) and Truppe.men(c) == before + int(got["men"]) and c.gold == 5000 - int(got["cost"]), "doors: enlisting everybody does what it says (%d)" % int(got["men"]))
+
+func _reborn(c: Campaign) -> Campaign:
+	var d = JSON.parse_string(JSON.stringify(c.to_dict()))
+	var o := Campaign.new()
+	o.from_dict(d)
+	return o
+
 func _placing() -> void:
 	var sim := BattleSim.new()
 	sim.setup({"seed": 5, "max_per_side": 300, "armies": [army([["swords", 40], ["archers", 30]], true, 1), army([["spears", 60]], false, 1)]})
@@ -1213,14 +1282,14 @@ func _ambitions() -> void:
 	var s := Ambizioni.current(c, "passi")
 	check(not s.is_empty() and c.follow == "passi", "ambitions: a new captain has a first goal (%s)" % s.get("title", ""))
 	var coin := c.gold
-	c.me()["regs"] = [{"type": "recruit", "men": 32, "xp": 0, "px": 0}]
-	Ambizioni.check(c)
+	Ambizioni.count(c, "bandit_wins")
 	check(Ambizioni.step_of(c, "passi") == 1 and c.gold > coin, "ambitions: reaching it pays and opens the next")
-	for k in ["bandit_wins", "quests", "contracts"]:
+	c.me()["regs"] = [{"type": "recruit", "men": 32, "xp": 0, "px": 0}]
+	for k in ["quests", "contracts"]:
 		Ambizioni.count(c, k)
 	Ambizioni.count(c, "trade", 500)
 	Ambizioni.count(c, "promoted", 12)
-	check(Ambizioni.current(c, "passi").is_empty() and c.follow == "corona" and c.victory == "", "ambitions: after the first steps the road to the crown")
+	check(Ambizioni.current(c, "passi").is_empty() and c.follow == "scelta" and c.victory == "", "ambitions: after the first steps the map asks which road")
 	c.renown = 900
 	Ambizioni.count(c, "wins", 12)
 	Ambizioni.count(c, "tourneys")
@@ -1372,3 +1441,67 @@ func _camp() -> void:
 		if t["f"] == foe:
 			break
 	check(t["f"] == foe and not t.has("siege"), "camp: a town nobody relieves falls")
+
+## a campaign on disk outlives a torn file, a new version, a world drawn anew
+func _saves() -> void:
+	Salvataggio.folder = "user://prova_salvataggi_"
+	for f in [Salvataggio.MAIN, Salvataggio.PREV, Salvataggio.TMP, Salvataggio.SHELF]:
+		DirAccess.remove_absolute(Salvataggio.folder + f)
+	var c := Campaign.new()
+	c.new_game(31, {"name": "Ginevra", "origin": "mercante"})
+	c.gold = 4321
+	c.hero["lvl"] = 7
+	check(Salvataggio.write(c.to_dict()) and not FileAccess.file_exists(Salvataggio.folder + Salvataggio.TMP), "saves: written whole, nothing left behind")
+	c.hours += 200.0
+	c.gold = 5000
+	check(Salvataggio.write(c.to_dict()) and int(Salvataggio.read(Salvataggio.PREV)["gold"]) == 4321, "saves: the spare is the one of days before")
+	c.hours += 5.0
+	Salvataggio.write(c.to_dict())
+	c.hours += 5.0
+	c.gold = 5100
+	Salvataggio.write(c.to_dict())
+	check(int(Salvataggio.read(Salvataggio.PREV)["gold"]) == 5000 and int(Salvataggio.read(Salvataggio.MAIN)["gold"]) == 5100, "saves: the spare is not overwritten at every save")
+	# the file is torn
+	var f := FileAccess.open(Salvataggio.folder + Salvataggio.MAIN, FileAccess.WRITE)
+	f.store_string("{\"v\": 5, \"hero\": {\"na")
+	f.close()
+	check(int(Salvataggio.best().get("gold", 0)) == 5000 and Salvataggio.candidates().size() == 1, "saves: with a torn file the spare is used")
+	Salvataggio.write(c.to_dict())
+	Salvataggio.shelve()
+	check(Salvataggio.best().is_empty() and int(Salvataggio.read(Salvataggio.SHELF)["gold"]) == 5100, "saves: a new campaign puts the old one on the shelf")
+	var c2 := Campaign.new()
+	c2.new_game(32, {"name": "Bruno"})
+	Salvataggio.write(c2.to_dict())
+	Salvataggio.swap()
+	check(Salvataggio.best()["hero"]["name"] == "Ginevra" and Salvataggio.read(Salvataggio.SHELF)["hero"]["name"] == "Bruno", "saves: and the two can change places")
+	# a save of an older world
+	var d: Dictionary = JSON.parse_string(JSON.stringify(c.to_dict()))
+	d["v"] = 4
+	d.erase("towns")
+	d["parties"][0]["regs"].append({"type": "truppa_che_non_esiste", "men": 9, "xp": 1})
+	d["inv"]["arma_che_non_esiste"] = 2
+	var h := Campaign.heir(d)
+	check(h.whole and h.hero["name"] == "Ginevra" and int(h.hero["lvl"]) == 7 and h.gold == 5100, "saves: the captain of an old world begins again with what he had")
+	check(h.men(h.me()) == c.men(c.me()) and not h.inv.has("arma_che_non_esiste") and h.towns.size() > 40, "saves: his men too, less what is no longer known")
+	for k in 40:
+		h.advance(1.0)
+	check(h.day() >= 2, "saves: and the new world lives")
+	# the coasts are drawn differently
+	d = JSON.parse_string(JSON.stringify(c.to_dict()))
+	d["shape"] = 12345
+	var sea := Vector2.ZERO
+	for k in range(0, c.heights.size(), 97):
+		var p := Vector2(k % Mappa.NX, k / Mappa.NX) * Mappa.CELL
+		if p.y > 400.0 and p.y < 2400.0 and not c.passable(p.x, p.y):
+			sea = p
+			break
+	d["towns"][3]["x"] = sea.x
+	d["towns"][3]["y"] = sea.y
+	d["parties"][0]["x"] = sea.x
+	d["parties"][0]["y"] = sea.y
+	var s := Campaign.new()
+	s.from_dict(d)
+	check(s.whole and s.passable(s.towns[3]["x"], s.towns[3]["y"]) and s.passable(s.me()["x"], s.me()["y"]), "saves: who finds himself in the sea is brought ashore")
+	for x in [Salvataggio.MAIN, Salvataggio.PREV, Salvataggio.TMP, Salvataggio.SHELF]:
+		DirAccess.remove_absolute(Salvataggio.folder + x)
+	Salvataggio.folder = "user://"

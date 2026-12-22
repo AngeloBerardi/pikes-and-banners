@@ -2,9 +2,7 @@ class_name LibroMercante
 extends RefCounted
 ## The merchant's book (a tab of the captain's book): the best routes from the prices you know,
 ## the price list of a good in every town you have seen, your guild commissions, the bank, the
-## places of work you own and the world's news. `lib` is the Libro (its _columns, _row, _sub_tabs).
-
-const SUBS := [["rotte", "Rotte"], ["prezzi", "Prezzi"], ["merci", "Merci"], ["commesse", "Commesse"], ["banco", "Banco"], ["possedimenti", "Possedimenti"], ["notizie", "Notizie"]]
+## places of work you own and the world's news. `lib` is the Libro (its _columns, _row).
 
 static func build(lib: Libro, body: Control) -> void:
 	var c: Campaign = lib.c
@@ -28,9 +26,6 @@ static func build(lib: Libro, body: Control) -> void:
 		left.add_child(UI.label(L.t("Niente."), 16, UI.MUTED))
 	for g in c.cargo:
 		left.add_child(UI.label("%s  %d" % [TradeUI.gname(g), int(c.cargo[g])], 16))
-	lib._sub_tabs(right, SUBS, sub, func(k):
-		lib.sub = k
-		lib._refresh())
 	match sub:
 		"rotte": _routes(lib, right)
 		"prezzi": _prices(lib, right)

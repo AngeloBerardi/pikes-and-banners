@@ -113,3 +113,15 @@ Pagamenti, server, servizi a pagamento, iOS.
 - Albero delle truppe a cinque gradi con i nostri soldati in 3D; talenti a costellazione; pagina del clan con ritratti, feudi, squadre e bilancio.
 - Busti 3D per capitano, compagni, famiglia e signori.
 - Restano: traduzioni EN delle scritte più vecchie (la maggior parte), aiuto «Come si gioca» in inglese.
+
+## Versione 0.9 — «Pronti a uscire» (dic 2026)
+Che cosa mancava per dire «completo» non erano altre truppe o altre terre: era che si capisse e si vedesse.
+1. **La prima ora** — si comincia combattendo (imboscata), un villaggio assolda, un capobrigante ha un nome, una città firma la prima condotta. Sempre un solo obiettivo, con «Portami lì».
+2. **Menu che crescono con te** — quattro libri al posto di otto; in città prima quattro voci, le altre si aprono quando servono e il menu dice come.
+3. **Animazioni che si vedono** — visuale più vicina quando si è in pochi, cariche che travolgono, cadute, ultimo sguardo ai vincitori; arrivi, reclute, bottino, promozioni.
+4. **Rifinitura** — salvataggi a prova di aggiornamento, niente riquadro rosso, difficoltà tarata con mesi di campagna simulati.
+
+### Prima di chiamarla 1.0
+- [ ] Tre persone che non l'hanno mai visto giocano un'ora senza chiedere niente. Segnare dove si fermano.
+- [ ] Un'ora su un telefono vero (batteria, calore, fotogrammi) e una su un telefono debole.
+- [ ] Niente truppe, terre o sistemi nuovi fino ad allora.

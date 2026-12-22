@@ -12,6 +12,7 @@ var paint := true           # the paint finish: the frame rounded into brush str
 var pixel_art := false      # optional pixel finish over the open-air look (PixelArt)
 var shadows := true
 var lang := "it"
+var all_menus := false       # every place and book open from the first day (see Aperture)
 var toured := false          # the guided first steps on the map have been seen (or refused)
 var sfx_volume := 0.8
 var music_volume := 0.6
@@ -306,6 +307,8 @@ func load_cfg() -> void:
 	controls = str(c.get_value("game", "controls", controls))
 	lean_battle = bool(c.get_value("video", "lean_battle", lean_battle))
 	toured = bool(c.get_value("game", "toured", toured))
+	all_menus = bool(c.get_value("game", "all_menus", all_menus))
+	Aperture.all = all_menus
 	# new in 0.4: on a phone the frame rate starts capped at 60
 	fps_cap = int(c.get_value("video", "fps_cap", 60 if OS.has_feature("mobile") else 0))
 	show_fps = bool(c.get_value("video", "show_fps", show_fps))
@@ -334,6 +337,7 @@ func save_cfg() -> void:
 	c.set_value("game", "controls", controls)
 	c.set_value("video", "lean_battle", lean_battle)
 	c.set_value("game", "toured", toured)
+	c.set_value("game", "all_menus", all_menus)
 	c.set_value("video", "fps_cap", fps_cap)
 	c.set_value("video", "show_fps", show_fps)
 	c.set_value("video", "render_scale", render_scale)

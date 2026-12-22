@@ -178,7 +178,7 @@ static func build(book: Libro, body: Control) -> void:
 			elif not layout(key).has(book.sel_unit):
 				book.sel_unit = "recruit" if BRANCHES.has(key) else String(layout(key).keys()[0])
 			book._refresh(), key == branch, "", 0, 44, 13)))
-	book.troop_tabs(v, "albero", "", tabs)
+	v.add_child(tabs)
 	if branch == "glorie":
 		_glories(book, v)
 	else:
@@ -471,7 +471,7 @@ static func _sheet(book: Libro, v: VBoxContainer) -> void:
 		if open:
 			text = L.t("%s ×%d\n%d fiorini") % [L.unit_name(tt), n, each * n] if n > 0 else L.t("%s\n%d fiorini a uomo") % [L.unit_name(tt), each]
 		var go := func():
-			book._say(Truppe.promote(c, t, tt, n))
+			book._promote(t, tt, n)
 			book._refresh()
 		var pb: Button
 		if can and first:
