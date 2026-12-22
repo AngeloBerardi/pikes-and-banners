@@ -80,7 +80,7 @@ static func men(c: Campaign) -> int:
 	return n
 
 static func cap(c: Campaign) -> int:
-	return 14 + 2 * int(c.hero.get("lvl", 1)) + int(Eroe.fx(c, "men")) + 8 * Politica.clan_tier(c) \
+	return 28 + 4 * int(c.hero.get("lvl", 1)) + int(Eroe.fx(c, "men")) + 8 * Politica.clan_tier(c) \
 		+ 2 * Eroe.old_level(c, "comando")
 
 static func room(c: Campaign) -> int:
@@ -218,7 +218,8 @@ static func day(c: Campaign) -> void:
 static func battle(c: Campaign, enemy_power: float, won: bool) -> void:
 	var regs: Array = c.me()["regs"]
 	var alive := maxi(1, men(c))
-	var pool := enemy_power / 6.0 * (1.0 if won else 0.4) * (1.0 + Eroe.fx(c, "bxp"))
+	# something for whom you beat, something for having been there: a small company grows from small fights
+	var pool := (enemy_power / 6.0 + alive * 2.2) * (1.0 if won else 0.4) * (1.0 + Eroe.fx(c, "bxp"))
 	for r in regs:
 		var share := pool * float(r["men"]) / float(alive)
 		# low grades learn faster from a fight than old hands

@@ -47,6 +47,10 @@ func _ready() -> void:
 			var lw: Node = load("res://scripts/tools/look_world.gd").new()
 			lw.out = a.substr(8)
 			add_child(lw)
+		if a == "--firsthour" or a.begins_with("--firsthour="):
+			var fh: Node = load("res://scripts/tools/first_hour.gd").new()
+			fh.out = a.get_slice("=", 1) if a.contains("=") else ""
+			add_child(fh)
 		if a == "--fingers":
 			add_child(load("res://scripts/tools/fingers.gd").new())
 		if a == "--playtest" or a.begins_with("--playtest="):

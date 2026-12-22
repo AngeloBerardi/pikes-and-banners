@@ -134,6 +134,8 @@ func _ready() -> void:
 		_toast(L.t("In guardia!"))
 	if cfg.get("lesson", false):
 		Lessons.battle(self)
+	elif cfg.get("first", false):
+		Lessons.first(self)
 
 ## where the view opens: the whole of your zone in the free part of the screen, between the top bar and
 ## the cards (it used to look at the middle of the field, with your men behind the cards)
@@ -1236,7 +1238,7 @@ func _hud_update(delta: float) -> void:
 	cmd_bar.refresh()
 	if foe_box:
 		# who he is and what to do about it; a tap opens the rest. In battle he is out of the way
-		foe_box.visible = sim.phase == "deploy"
+		foe_box.visible = sim.phase == "deploy" and not cfg.get("first", false)      # the first battle has its guide there
 		if foe_box.visible and foe_desc.visible != foe_open:
 			foe_desc.visible = foe_open
 			foe_extra[0].visible = foe_open

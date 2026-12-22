@@ -99,6 +99,7 @@ var decisions: Array = []      # votes open in your realm
 var siege_camp := {}          # your camp: {town, days, eng, queue, wall, aim, hunger, asked} (see Assedi)
 var alarm := -1               # a town of yours just came under siege (the map shows it)
 var moved_today := false
+var story := {}                # the tale of the first hour (see Esordio)
 var last_loot: Array = []      # items picked up in the last battle
 var diff := 1                 # 0 Recluta, 1 Condottiero, 2 Leggenda
 const DIFF_FX := [{"ai": -1, "loot": 1.25, "upkeep": 0.8, "lords": 0.85}, {"ai": 0, "loot": 1.0, "upkeep": 1.0, "lords": 1.0}, {"ai": 1, "loot": 0.85, "upkeep": 1.15, "lords": 1.2}]
@@ -135,8 +136,8 @@ func new_game(p_seed: int, opts := {}) -> void:
 	var at := _land_near(float(t["x"]) + 6.0, float(t["y"]) + 6.0, 4.0)
 	# a handful of men behind a banner: everything else has to be earned
 	var me := _party("player", "player", "La Compagnia", at.x, at.y, [
-		{"type": "recruit", "men": 8, "xp": 0, "px": 0}, {"type": "militia", "men": 4, "xp": 1, "px": 0},
-		{"type": "archers", "men": 3, "xp": 0, "px": 0}], true, 1)
+		{"type": "recruit", "men": 10, "xp": 0, "px": 0}, {"type": "militia", "men": 8, "xp": 1, "px": 0},
+		{"type": "archers", "men": 6, "xp": 0, "px": 0}], true, 1)
 	me["id"] = 0
 	Mare.init(self)
 	var fs := _realms()
@@ -736,7 +737,7 @@ func _nearest_town_id(p: Vector2, rad: float) -> int:
 	return best
 
 func _think(p: Dictionary, around: Array = []) -> void:
-	if p["kind"] == "player":
+	if p["kind"] == "player" or p.get("story", false):
 		return
 	if around.is_empty():
 		around = parties
@@ -843,6 +844,7 @@ func _think(p: Dictionary, around: Array = []) -> void:
 ## AI armies that meet fight it out with a quick resolution (no field battle needed)
 func _ai_clashes(list: Array, reach: float) -> void:
 	var at := PackedVector2Array()
+	list = list.filter(func(p): return not p.get("story", false))     # nobody steals the tale's villains
 	for p in list:
 		at.append(Vector2(p["x"], p["y"]))
 	var n := at.size()
@@ -903,6 +905,7 @@ func _new_day() -> void:
 	Commercio.new_day(self)
 	Eventi.new_day(self)
 	Politica.decisions_day(self)
+	Esordio.new_day(self)
 	_mood()
 	if vassal_of != "":
 		gold += 60
@@ -1186,7 +1189,11 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 	var allies_regs: Array = []
 	var enemy_regs: Array = e["regs"].duplicate()
 	var helpers: Array = []
+	# neighbours only step in when the captain is outmatched: a fight he can win is his own
+	var hard := power(e) > power(m)
 	for o in parties:
+		if e.get("story", false):
+			break
 		if o["id"] == pid or o["id"] == 0 or o.get("gone", false) or not (o["kind"] == "lord" or o["kind"] == "clan"):
 			continue
 		var d := Vector2(o["x"], o["y"]).distance_to(Vector2(m["x"], m["y"]))
@@ -1196,7 +1203,7 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 			for r in o["regs"]:
 				allies_regs.append(r)
 			helpers.append(int(o["id"]))
-		elif not at_war("player", o["f"]) and at_war(o["f"], e["f"]) and helpers.size() < 2:
+		elif hard and not at_war("player", o["f"]) and at_war(o["f"], e["f"]) and helpers.size() < 2:
 			for r in o["regs"]:
 				allies_regs.append(r)
 			helpers.append(int(o["id"]))
@@ -1410,11 +1417,12 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 		gain_xp(15)
 		morale = maxf(0.0, morale - 12.0)
 		last_loot = []
-		var take := int(gold * 0.3)
+		var take := 0 if e.get("story", false) else int(gold * 0.3)
 		gold -= take
 		rep_txt = "Sconfitta. Persi %d fiorini nella fuga."
 		rep_a = [take]
-		Commercio.rout(self)
+		if not e.get("story", false):
+			Commercio.rout(self)
 		if kind == "garrison":
 			# the assault failed: the camp stands, with what the battle changed
 			Assedi.after_assault(self, -1000 - int(e["id"]), res)
@@ -1446,7 +1454,11 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			e["gone"] = true
 	parties = parties.filter(func(p): return not p.get("gone", false))
 	_note(rep_txt, rep_a)
-	Sorte.after_battle(self, e, won, res)
+	if e.get("story", false):
+		Esordio.after_battle(self, e, won)
+		parties = parties.filter(func(p): return not p.get("gone", false))
+	else:
+		Sorte.after_battle(self, e, won, res)
 	Ambizioni.check(self)
 	return rep_txt
 
@@ -1502,7 +1514,7 @@ func to_dict() -> Dictionary:
 		"prisoners": prisoners, "quests": quests, "workshops": workshops, "targets": targets, "fallen": fallen, "vassal_of": vassal_of,
 		"feast": feast, "court": court, "spouse": spouse, "crime": crime,
 		"inv": inv, "gear": gear, "influence": influence, "influence_f": influence_f, "policies": policies, "army": army,
-		"morale": morale, "siege_camp": siege_camp,
+		"morale": morale, "siege_camp": siege_camp, "story": story,
 		"heroes": heroes, "clans": clans, "lord_prisoners": lord_prisoners, "notables": notables, "decisions": decisions,
 		"ledger": ledger, "orders": orders, "guild": guild, "bank": bank, "holdings": holdings, "news": news, "stored": stored,
 		"voyage": voyage, "ship": ship, "seen": Marshalls.raw_to_base64(seen)}
@@ -1541,6 +1553,7 @@ func from_dict(d: Dictionary) -> void:
 		ambitions[k] = int(ambitions[k])
 	follow = str(d.get("follow", "passi"))
 	victory = str(d.get("victory", ""))
+	story = Esordio.load_from(d.get("story", {}))
 	wound = int(d.get("wound", 0))
 	captive = d.get("captive", {})
 	if not captive.is_empty():

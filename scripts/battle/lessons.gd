@@ -104,6 +104,35 @@ static func battle(b: Control) -> Guide:
 			sim.ai[1] = AiGeneral.new(sim, 1, 0))
 	return g
 
+## the ambush that opens a campaign: three things to know, and the enemy waits until you know them
+static func first(b: Control) -> Guide:
+	var sim: BattleSim = b.sim
+	sim.ai[1] = null
+	var wake := func():
+		if sim.phase != "over" and sim.ai[1] == null:
+			sim.ai[1] = AiGeneral.new(sim, 1, 0)
+	var all := func() -> Rect2:
+		for c in b.cards:
+			if c.reg_id == -1:
+				return _rect(c)
+		return Rect2()
+	var steps: Array = [
+		{"title": "I tuoi uomini", "text": "Sono dentro la linea gialla. Trascina un reparto dove lo vuoi, o lascialo così. Poi dai il segnale.",
+			"target": func() -> Rect2: return _rect(b.start_btn),
+			"done": func() -> bool: return sim.phase != "deploy", "place": "left"},
+		{"title": "Sceglili", "text": "Le carte in basso sono i reparti. Tocca Tutti.",
+			"enter": func(): b.sel = [],
+			"target": all,
+			"done": func() -> bool: return not b.sel.is_empty(), "place": "left"},
+		{"title": "Addosso!", "text": "Ora tocca un nemico: ci andranno contro. Se tocchi il terreno, marciano fin lì.",
+			"done": func() -> bool: return sim.regs.any(func(r): return r.side == 0 and not r.captain and (r.order == "attack" or r.engaged)), "place": "left"},
+		{"title": "A te il comando", "text": "Carica, formazioni e mosse sono nel menu a sinistra. In basso a destra c'è il capitano: toccalo per combattere di persona.",
+			"enter": wake, "target": func() -> Rect2: return _rect(b.quick.rail["move"]), "place": "top"},
+	]
+	var g := Guide.open(b, steps)
+	g.over.connect(func(_finished: bool): wake.call())
+	return g
+
 # ---------------------------------------------------------------- the bout
 
 static func duel_cfg(look: Dictionary) -> Dictionary:
@@ -208,18 +237,12 @@ static func world(w: Control) -> Guide:
 	var c: Campaign = w.c
 	var start := Vector2(c.me()["x"], c.me()["y"])
 	var steps: Array = [
-		{"title": "La tua compagnia", "text": "Tocca un punto della mappa, o il nome di un luogo: la compagnia ci marcia. Il tempo scorre mentre marci; i tasti in alto lo fermano o lo accelerano.",
-			"done": func() -> bool: return Vector2(c.me()["x"], c.me()["y"]).distance_to(start) > 6.0 or w.modal != null, "place": "right"},
-		{"title": "Le città", "text": "Entra in una città: tocca il suo nome e raggiungila.",
-			"done": func() -> bool: return w.modal != null and w.town_seen >= 0, "place": "right"},
-		{"title": "Dentro le mura", "text": "«La città» è per le persone: reclute dai notabili, taglie in bacheca, condotte a palazzo, compagni in taverna. «Gli affari» per mercato, armaiolo, botteghe e gilda. Ogni luogo compra e vende a prezzi diversi.",
-			"place": "right"},
-		{"title": "La prossima meta", "text": "Esci dalla città. In alto a sinistra c'è l'ambizione che stai inseguendo: toccala per vedere le quattro strade che portano alla vittoria.",
-			"done": func() -> bool: return w.modal == null, "place": "right"},
-		{"title": "Il libro del capitano", "text": "In basso: il tuo personaggio e i talenti, l'equipaggiamento, le truppe da promuovere, gli incarichi, il clan, il regno e l'enciclopedia.",
-			"place": "top"},
-		{"title": "Paga e viveri", "text": "Ogni giorno gli uomini mangiano e vanno pagati. Senza pane o senza fiorini il morale crolla e disertano. Cerca taglie, condotte e buoni affari. Buona fortuna, capitano.",
-			"place": "top"},
+		{"title": "La prossima cosa da fare", "text": "È sempre scritta qui. Tocca «Portami lì» e la compagnia si mette in marcia; oppure tocca un punto qualunque della mappa.",
+			"target": func() -> Rect2: return _rect(w.hud_ui.goal_go),
+			"done": func() -> bool: return Vector2(c.me()["x"], c.me()["y"]).distance_to(start) > 1.5 or w.modal != null, "place": "right"},
+		{"title": "Il tempo", "text": "Scorre solo mentre marci. Questi tasti lo fermano o lo accelerano; ogni giorno gli uomini mangiano e vanno pagati.",
+			"target": func() -> Rect2: return _rect(w.hud_ui.time_btns[0].get_parent()),
+			"done": func() -> bool: return w.modal != null, "place": "right"},
 	]
 	var g := Guide.open(w, steps)
 	g.over.connect(func(_finished: bool):

@@ -16,12 +16,12 @@ const PATHS := {
 }
 const STEPS := {
 	"passi": [
-		{"title": "Una vera compagnia", "text": "Portate la compagnia a 30 uomini: volontari nei villaggi e dai notabili delle città.", "stat": "men", "goal": 30, "gold": 150, "renown": 2},
-		{"title": "Sangue sulla strada", "text": "Battete una banda di briganti.", "stat": "bandit_wins", "goal": 1, "gold": 150, "renown": 3},
-		{"title": "Il primo affare", "text": "Guadagnate 200 fiorini rivendendo merci: al mercato, scheda Compra, cercate il guadagno in verde.", "stat": "trade", "goal": 200, "gold": 100, "renown": 2},
-		{"title": "La parola data", "text": "Portate a termine un incarico preso in bacheca o da un signore.", "stat": "quests", "goal": 1, "gold": 200, "renown": 5},
-		{"title": "Uomini fatti", "text": "Promuovete dieci uomini: si fa dalla pagina Truppe, quando hanno esperienza.", "stat": "promoted", "goal": 10, "gold": 200, "renown": 4},
+		{"title": "Sangue sulla strada", "text": "Battete una banda di briganti.", "stat": "bandit_wins", "goal": 1, "gold": 60, "renown": 3},
+		{"title": "Una vera compagnia", "text": "Portate la compagnia a 32 uomini: volontari nei villaggi e dai notabili delle città.", "stat": "men", "goal": 32, "gold": 150, "renown": 2},
+		{"title": "Uomini fatti", "text": "Promuovete cinque uomini: si fa dalla pagina Truppe, quando hanno esperienza.", "stat": "promoted", "goal": 5, "gold": 200, "renown": 4},
 		{"title": "Soldo di condotta", "text": "Firmate una condotta con un regno: lo trovate nella rocca delle sue città.", "stat": "contracts", "goal": 1, "gold": 300, "renown": 8},
+		{"title": "La parola data", "text": "Portate a termine un incarico preso in bacheca o da un signore.", "stat": "quests", "goal": 1, "gold": 200, "renown": 5},
+		{"title": "Il primo affare", "text": "Guadagnate 200 fiorini rivendendo merci: al mercato, scheda Compra, cercate il guadagno in verde.", "stat": "trade", "goal": 200, "gold": 100, "renown": 2},
 	],
 	"corona": [
 		{"title": "Una terra vostra", "text": "Prendete un luogo con un assedio, o fatevelo dare da un re.", "stat": "holds", "goal": 1, "gold": 500, "renown": 20},
@@ -102,4 +102,4 @@ static func check(c: Campaign) -> void:
 			c.victory = path
 			c._note("Siete %s!", [PATHS[path]["end"]])
 		if i >= steps.size() and c.follow == path:
-			c.follow = "corona" if path == "passi" else ""
+			c.follow = "scelta" if path == "passi" else ""          # the map asks which road to take

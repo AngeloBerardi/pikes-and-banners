@@ -187,28 +187,106 @@ func _ready() -> void:
 		_fate()
 	elif not c.last_loot.is_empty():
 		_loot_panel()
+	elif str(c.story.get("tell", "")) != "":
+		_scene(str(c.story["tell"]))
 	elif c.pending >= 0 and not c.party_by_id(c.pending).is_empty():
 		_on_encounter(c.pending)
 	elif c.event >= 0:
 		_on_road_event(c.event)
-	elif Game.fresh and not Settings.toured and OS.get_cmdline_user_args().is_empty():
-		_offer_tour()
 	Game.fresh = false
 
 func _exit_tree() -> void:
 	# battles and menus are flat country
 	RenderingServer.global_shader_parameter_set("curve", Vector4.ZERO)
 
-func _offer_tour() -> void:
-	var v := _modal(L.t("Benvenuto, capitano"), 560)
-	v.add_child(UI.wrap(L.t("Vuoi un giro guidato dei primi passi: marciare, entrare in città, pagare la truppa? Dura due minuti."), 20, UI.PARCH))
-	v.add_child(UI.primary(L.t("Mostrami"), func():
+## a scene of the first hour: who speaks, what he says, and what you can answer
+func _scene(id: String) -> void:
+	var s := Esordio.scene(c, id)
+	if s.is_empty():
+		c.story["tell"] = ""
+		return
+	var v := _modal(L.t(s["title"]), 760, view != null)
+	Sfx.play("order", 0.6)
+	if s.has("text"):
+		v.add_child(UI.wrap(L.t(s["text"]), 19, UI.PARCH))
+	var who: Array = Esordio.SPEAKERS[s["who"]]
+	var row := UI.hbox(18)
+	v.add_child(row)
+	var team: Color = DB.faction_color(c.towns[int(c.story["town"])]["f"]) if s["who"] == "podesta" else DB.player_color
+	row.add_child(Portraits.round_of(Portraits.bust(who[1], who[0], who[2], 192, team), 124))
+	var words := UI.vbox(4)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(words)
+	words.add_child(UI.title(L.t(who[0]), 18, UI.BRASS))
+	var args: Array = (s["args"] as Array).map(func(a): return L.t(a) if a is String else a)
+	words.add_child(UI.wrap("«" + (L.t(s["say"]) % args if not args.is_empty() else L.t(s["say"])) + "»", 21, UI.PARCH))
+	var tell := func(next: String):
+		c.story["tell"] = next
 		_close()
-		Lessons.world(self)))
-	v.add_child(UI.button(L.t("So già giocare"), func():
-		Settings.toured = true
-		Settings.save_cfg()
-		_close()))
+		Game.save_campaign()
+	match id:
+		"imboscata":
+			v.add_child(UI.with_icon(UI.primary(L.t("Alle armi!"), func():
+				tell.call("imboscata")
+				var cfg := c.battle_cfg(c.pending, Settings.max_per_side)
+				cfg["first"] = true
+				Game.start_battle(cfg, "campaign")), "sword", 34))
+		"villaggio":
+			for more in [false, true]:
+				var greedy: bool = more
+				var words2 := L.t("Accettiamo") if not greedy else L.t("Chiediamo di più")
+				var cb := func():
+					Esordio.accept(c, greedy)
+					Sfx.play("order")
+					tell.call("")
+					_goal_ping()
+				v.add_child(UI.with_icon(UI.primary(words2, cb) if not greedy else UI.button(words2, cb), "seal" if not greedy else "coin", 30))
+				v.add_child(UI.label(L.t("%d fiorini, e %d uomini del villaggio con voi") % ([int(c.story["pay"]), 7] if not greedy else [int(c.story["pay"]) + 80, 4]), 15, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+			v.add_child(UI.button(L.t("Dobbiamo pensarci"), func(): _open_site(int(c.story["site"]), "piazza")))
+		"citta":
+			v.add_child(UI.with_icon(UI.primary(L.t("Firmiamo la condotta"), func():
+				Esordio.contract(c, true)
+				tell.call("fine")), "seal", 34))
+			v.add_child(UI.wrap(L.t("Finché dura, i nemici di chi vi paga sono anche i vostri."), 15, UI.MUTED))
+			v.add_child(UI.button(L.t("Restiamo liberi"), func():
+				Esordio.contract(c, false)
+				tell.call("fine")))
+		_:
+			v.add_child(UI.primary(L.t("Andiamo") if Esordio.on(c) else L.t("Avanti"), func():
+				tell.call("")
+				if not Settings.toured and Game.battle_from != "menu":
+					Lessons.world(self)
+				else:
+					_goal_ping()))
+
+## the goal card calls for attention: a new thing to do
+func _goal_ping() -> void:
+	hud_ui.goal_pop()
+
+## "take me there": the company sets out for the goal
+func go_to_goal() -> void:
+	var place: Dictionary = Meta.now(c).get("place", {})
+	if place.has("page"):
+		open_book(str(place["page"]))
+	elif place.has("town"):
+		go_to_town(int(place["town"]))
+	elif place.has("site"):
+		go_to_site(int(place["site"]))
+	elif place.has("party"):
+		var p := c.party_by_id(int(place["party"]))
+		if not p.is_empty():
+			_close()
+			c.move_to(p["x"], p["y"], true)
+			goal_town = -1
+			goal_site = -1
+			goal_party = int(place["party"])
+			follow = true
+			paused = false
+			_time_marks()
+	else:
+		open_book("missioni", "ambizioni")
+	Sfx.play("order")
 
 # ---------------------------------------------------------------- 3D
 func _build_world() -> void:
@@ -1007,8 +1085,13 @@ func _process(delta: float) -> void:
 	grass.follow(pivot, dist, yaw)
 	PixelArt.snap(cam, svc, dist)
 	_hud_update(delta)
-	if modal == null and view == null and (not c.captive.is_empty() or c.victory != ""):
-		_fate()
+	if modal == null and view == null:
+		if not c.captive.is_empty() or c.victory != "":
+			_fate()
+		elif str(c.story.get("tell", "")) != "":
+			_scene(str(c.story["tell"]))
+		elif c.follow == "scelta":
+			_crossroads()
 
 # ---------------------------------------------------------------- the notice board
 ## armed bands with a price on their heads within a few days of a town
@@ -1067,6 +1150,41 @@ func _after_fate() -> void:
 	pivot = Vector3(m["x"], 0, m["y"])
 	follow = true
 	Game.save_campaign()
+
+## the first steps are done: which road to glory? (it can be changed at any time from the goals)
+func _crossroads() -> void:
+	var v := _modal(L.t("Che capitano sarete?"), 860)
+	v.add_child(UI.wrap(L.t("Sapete campare di ventura. Ora scegliete a che cosa puntare: si può cambiare quando si vuole."), 18, UI.PARCH))
+	var h := UI.hbox(12)
+	v.add_child(h)
+	for path in ["corona", "banco", "gloria"]:
+		var key: String = path
+		var p: Dictionary = Ambizioni.PATHS[key]
+		var b := UI.button("", func():
+			c.follow = key
+			Sfx.play("order")
+			_close()
+			Game.save_campaign()
+			_goal_ping(), 0, 236)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(b)
+		var bv := UI.vbox(6)
+		bv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
+		bv.alignment = BoxContainer.ALIGNMENT_CENTER
+		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(bv)
+		var g := Glyph.new()
+		g.kind = p["icon"]
+		g.custom_minimum_size = Vector2(72, 72)
+		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		bv.add_child(g)
+		var t := UI.title(L.t(p["name"]), 20, UI.BRASS)
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		bv.add_child(t)
+		var d := UI.wrap(L.t(p["desc"]), 16, UI.PARCH)
+		d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bv.add_child(d)
 
 func _triumph() -> void:
 	var path: String = c.victory
@@ -1283,6 +1401,7 @@ func _plate(w: Vector3, text: String, glyph: String, ring: Color, fs: int, icons
 func _draw_names() -> void:
 	_plates = hud_ui.covered() if hud_ui else []
 	_draw_route()
+	_draw_goal()
 	_draw_ripples()
 	var m := c.me()
 	var evs := {}
@@ -1439,6 +1558,42 @@ func _draw_route() -> void:
 	var k := fmod(_anim_t, 1.2) / 1.2
 	names.draw_arc(gp, 8.0 + k * 18.0, 0, TAU, 28, Color(UI.BRASS, 1.0 - k), 3.0, true)
 	names.draw_circle(gp, 5.0, UI.BRASS)
+
+## the sign over the goal: a brass arrow that bobs above it, or, when it is out of sight, an arrow
+## at the edge of the screen that points the way
+func _draw_goal() -> void:
+	var place: Dictionary = hud_ui.goal_place
+	var at := Meta.point(c, place)
+	if at == Vector2.INF or modal != null:
+		return
+	if place.has("party"):
+		at = where(c.party_by_id(int(place["party"])))
+	if at.distance_to(where(c.me())) < 5.0:
+		return
+	var box := names.get_global_rect().grow(-64.0)
+	box.position.y += 96.0
+	box.size.y -= 190.0
+	var gx := sx(at.x)
+	var w := Vector3(gx, maxf(0.0, _h(at.x, at.y)) + clampf(dist * 0.07, 2.0, 14.0) - drop(gx, at.y), at.y)
+	var p := _screen(w)
+	var glow := 0.5 + 0.5 * sin(_anim_t * 4.0)
+	if not cam.is_position_behind(w) and box.has_point(p):
+		var tip := p + Vector2(0, -34.0 - 9.0 * absf(sin(_anim_t * 3.0)))
+		var arrow := PackedVector2Array([tip, tip + Vector2(-17, -20), tip + Vector2(-7, -20), tip + Vector2(-7, -40), tip + Vector2(7, -40), tip + Vector2(7, -20), tip + Vector2(17, -20)])
+		var line := arrow.duplicate()
+		line.append(arrow[0])
+		names.draw_colored_polygon(arrow, UI.BRASS.lightened(0.25 + 0.2 * glow))
+		names.draw_polyline(line, Color(0.1, 0.06, 0.02, 0.95), 2.5, true)
+		return
+	var mid := box.get_center()
+	var me := where(c.me())
+	var way := Vector2(Mappa.dx(me.x, at.x), at.y - me.y).rotated(yaw).normalized()
+	var k := minf(box.size.x * 0.5 / maxf(0.01, absf(way.x)), box.size.y * 0.5 / maxf(0.01, absf(way.y)))
+	var e := mid + way * k
+	names.draw_circle(e, 25.0, Color(0.08, 0.05, 0.03, 0.85))
+	names.draw_arc(e, 25.0, 0, TAU, 40, UI.BRASS.lightened(0.2 * glow), 2.5, true)
+	var side := way.orthogonal()
+	names.draw_colored_polygon(PackedVector2Array([e + way * 17.0, e - way * 9.0 + side * 12.0, e - way * 4.0, e - way * 9.0 - side * 12.0]), UI.BRASS.lightened(0.3))
 
 ## a ring that spreads where the finger touched the map
 func _draw_ripples() -> void:
@@ -1808,6 +1963,8 @@ func _on_encounter(pid: int) -> void:
 	head.add_child(hv)
 	hv.add_child(UI.title(L.t(e["name"]), 24, UI.PARCH))
 	hv.add_child(UI.label(L.faction_name(e["f"]), 16, UI.MUTED))
+	if e.get("story", false):
+		v.add_child(UI.wrap("«" + L.t("Dunque è voi che hanno comprato, quelli del villaggio. Spero vi abbiano pagato in anticipo.") + "»", 20, UI.PARCH))
 	# who is stronger: a tug of war bar
 	var mine: float = c.power(c.me())
 	var theirs: float = c.power(e)
@@ -2123,6 +2280,10 @@ func _camp_note() -> void:
 
 func _open_town(tid: int, tab := "menu") -> void:
 	var t: Dictionary = c.towns[tid]
+	if tab == "menu" and str(c.story.get("at", "")) == "citta" and tid == int(c.story["town"]) and c.can_enter(t):
+		_town_view(tid)
+		_scene("citta")
+		return
 	if tab == "menu" or not c.can_enter(t) or (not c.hostile_to_player(t["f"]) and Regno.wanted(c, t["f"])):
 		_town_menu(tid)
 		return
@@ -2405,6 +2566,11 @@ func _last_entry(v: VBoxContainer) -> Control:
 func _open_site(sid: int, tab := "menu") -> void:
 	var st: Dictionary = c.sites[sid]
 	_site_view(sid)
+	if tab == "menu" and str(c.story.get("at", "")) == "villaggio" and sid == int(c.story["site"]):
+		_scene("villaggio")
+		return
+	if tab == "piazza":
+		tab = "menu"
 	var kind: String = st["kind"]
 	var realm := ""
 	if kind == "villaggio":
@@ -2697,7 +2863,7 @@ func _menu() -> void:
 	v.add_child(UI.button(L.t("Impostazioni"), func():
 		Game.save_campaign()
 		Game.goto("settings")))
-	v.add_child(UI.button(L.t("Giro guidato"), func():
+	v.add_child(UI.button(L.t("Primi passi sulla mappa"), func():
 		_close()
 		Lessons.world(self)))
 	v.add_child(UI.button(L.t("Salva ed esci"), func():

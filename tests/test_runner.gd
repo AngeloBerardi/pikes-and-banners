@@ -52,7 +52,7 @@ func _tree_rules() -> void:
 func _troops_and_talents() -> void:
 	var c := Campaign.new()
 	c.new_game(4242)
-	check(Truppe.men(c) <= 20 and Truppe.men(c) >= 10, "company: starts with a handful of men (%d)" % Truppe.men(c))
+	check(Truppe.men(c) <= 30 and Truppe.men(c) >= 20, "company: starts with a handful of men (%d)" % Truppe.men(c))
 	# talents: the first row is open, the next one needs three points in the branch
 	c.hero["lvl"] = 8
 	var cap0 := Truppe.cap(c)
@@ -346,6 +346,7 @@ func _initialize() -> void:
 	_large_world()
 	_presets()
 	_placing()
+	_story()
 	_tongues()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
@@ -354,6 +355,40 @@ func _initialize() -> void:
 
 ## ready-made lines of battle: everybody has a place inside the zone, and the lines differ
 ## deployment: anywhere on your side, facing kept, formation and width seen at once, nobody out of the field
+## the first hour: every beat leads to the next, near at hand, and nothing can end it early
+func _story() -> void:
+	for sd in [3, 77, 4242, 999]:
+		var c := Campaign.new()
+		c.new_game(sd)
+		Esordio.begin(c)
+		var at := Vector2(c.me()["x"], c.me()["y"])
+		check(Esordio.on(c) and not c.party_by_id(c.pending).is_empty(), "story: it opens with an ambush")
+		check((c.battle_cfg(c.pending, 200)["helpers"] as Array).is_empty(), "story: the first fight is the captain's own")
+		var res := {"winner": 1, "lost": [{0: 9, 1: 7, 2: 5}, {}], "kills": [0, 0]}
+		c.apply_battle(c.pending, res)
+		check(c.captive.is_empty() and c.gold >= 400 and Truppe.men(c) >= 18 and c.story["at"] == "villaggio", "story: losing the ambush costs men, not the campaign")
+		var p := Meta.point(c, Meta.now(c)["place"])
+		check(p.distance_to(at) < 80.0, "story: the village is near (%.0f)" % p.distance_to(at))
+		Esordio.accept(c, true)
+		var boss: int = c.story["boss"]
+		check(Meta.now(c)["place"] == {"party": boss}, "story: the chief is the next goal")
+		c = _reborn(c)
+		check(c.story["boss"] == boss and c.story["at"] == "capo", "story: it survives a save")
+		c.advance(48.0)
+		check(not c.party_by_id(boss).is_empty(), "story: nobody else beats the chief")
+		c.apply_battle(boss, {"winner": 0, "lost": [{}, {0: 13, 1: 7}], "kills": [20, 0]})
+		check(c.story["at"] == "citta" and Meta.now(c)["place"].has("town"), "story: his letter leads to town")
+		Esordio.contract(c, true)
+		check(not Esordio.on(c) and not c.contract.is_empty(), "story: it ends with a contract")
+		check(not Meta.now(c).is_empty(), "story: and there is still something to do")
+		check(c.parties.filter(func(q): return q["kind"] == "bandit" and Vector2(q["x"], q["y"]).distance_to(Vector2(c.me()["x"], c.me()["y"])) < 130.0).size() >= 2, "story: there are bands within reach")
+
+func _reborn(c: Campaign) -> Campaign:
+	var d = JSON.parse_string(JSON.stringify(c.to_dict()))
+	var o := Campaign.new()
+	o.from_dict(d)
+	return o
+
 func _placing() -> void:
 	var sim := BattleSim.new()
 	sim.setup({"seed": 5, "max_per_side": 300, "armies": [army([["swords", 40], ["archers", 30]], true, 1), army([["spears", 60]], false, 1)]})
@@ -1213,14 +1248,14 @@ func _ambitions() -> void:
 	var s := Ambizioni.current(c, "passi")
 	check(not s.is_empty() and c.follow == "passi", "ambitions: a new captain has a first goal (%s)" % s.get("title", ""))
 	var coin := c.gold
-	c.me()["regs"] = [{"type": "recruit", "men": 32, "xp": 0, "px": 0}]
-	Ambizioni.check(c)
+	Ambizioni.count(c, "bandit_wins")
 	check(Ambizioni.step_of(c, "passi") == 1 and c.gold > coin, "ambitions: reaching it pays and opens the next")
-	for k in ["bandit_wins", "quests", "contracts"]:
+	c.me()["regs"] = [{"type": "recruit", "men": 32, "xp": 0, "px": 0}]
+	for k in ["quests", "contracts"]:
 		Ambizioni.count(c, k)
 	Ambizioni.count(c, "trade", 500)
 	Ambizioni.count(c, "promoted", 12)
-	check(Ambizioni.current(c, "passi").is_empty() and c.follow == "corona" and c.victory == "", "ambitions: after the first steps the road to the crown")
+	check(Ambizioni.current(c, "passi").is_empty() and c.follow == "scelta" and c.victory == "", "ambitions: after the first steps the map asks which road")
 	c.renown = 900
 	Ambizioni.count(c, "wins", 12)
 	Ambizioni.count(c, "tourneys")

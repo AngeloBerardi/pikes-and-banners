@@ -149,6 +149,8 @@ func battle_finished(res: Dictionary) -> void:
 func new_campaign(opts := {}) -> void:
 	campaign = Campaign.new()
 	campaign.new_game(randi() % 1000000, opts)
+	if opts.get("story", false):
+		Esordio.begin(campaign)
 	fresh = true
 	dress_company()
 	save_campaign()
