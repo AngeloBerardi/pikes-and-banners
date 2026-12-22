@@ -521,6 +521,37 @@ func _looks() -> void:
 			if Geometry2D.triangulate_polygon(poly).is_empty():
 				flat += 1
 	check(flat == 0, "look: every charge can be drawn (%d broken)" % flat)
+	# the people: every kind of soldier has a body, a way of moving and arms, at each distance
+	var bare: Array = []
+	var heavy: Array = []
+	var kinds: Array = Outfits.BASE.keys() + TroopSpecs.SPECS.keys()
+	for u in DB.UNITS:
+		if String(DB.unit(u)["mesh"]) not in kinds:
+			kinds.append(String(DB.unit(u)["mesh"]))
+	for kind: String in kinds:
+		var was := 0
+		for lvl in 3:
+			Figures.level = lvl
+			var m := Figures.soldier(kind)
+			var tris := m.surface_get_array_index_len(0) / 3 if m.get_surface_count() > 0 else 0
+			if tris < 200 or not Outfits.has(kind):
+				bare.append(kind)
+			if lvl > 0 and tris >= was:
+				heavy.append("%s/%d" % [kind, lvl])
+			was = tris
+	Figures.level = 0
+	check(bare.is_empty(), "men: every kind has a body and arms (%s)" % [bare])
+	check(heavy.is_empty(), "men: the farther, the lighter (%s)" % [heavy])
+	var lost: Array = []
+	for st: String in Men.SETS:
+		for slot in 16:
+			var bones := Men.pose(Men.SETS[st], slot, 0.5)
+			var j := Men.joints()
+			var hip: Vector3 = bones[0] * j[0]
+			var head: Vector3 = bones[5] * j[5]
+			if hip.y < 0.02 or hip.y > 2.1 or hip.distance_to(head) < 0.35 or hip.distance_to(head) > 0.95:
+				lost.append("%s/%d" % [st, slot])
+	check(lost.is_empty(), "men: every movement keeps the bones together (%s)" % [lost])
 	var empty := 0
 	for key in Aspetto.standard():
 		for v in Aspetto.count(key):

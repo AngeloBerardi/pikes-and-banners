@@ -22,8 +22,9 @@ varying flat float stuff;
 
 void vertex() {
 	vec4 c = INSTANCE_CUSTOM;
-	float team = mod(c.a, 2.0);
-	float sel = step(1.5, mod(c.a, 4.0));
+	float code = floor(c.a + 0.001);       // the fraction is his guard, see soldier_anim.gdshaderinc
+	float team = mod(code, 2.0);
+	float sel = step(1.5, mod(code, 4.0));
 	float id = c.r;
 	vec3 vert = VERTEX;
 	vec3 base = COLOR.rgb;

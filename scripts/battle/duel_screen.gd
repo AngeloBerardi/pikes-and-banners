@@ -181,11 +181,14 @@ func _crowd(root: Node3D) -> void:
 
 func _spectator(helm: String, coat: Color) -> ArrayMesh:
 	var st := Figures._st()
-	var guard_man := helm == "kettle"
-	Figures.body(st, helm, Figures.MAIL if guard_man else Figures.CLOTH, false, guard_man, coat)
-	Figures.right_arm(st, Vector3(0.28, 1.02, -0.18), Figures.CLOTH, coat)
-	if guard_man:
-		Figures.upright(st, 0.31, -0.22, 0.05, 1.9)
+	var level := Figures.level
+	Figures.level = 1
+	st.set_id = Men.SETS["plain"]
+	var o := {"helm": helm if helm != "" else "none", "kit": "cloth", "shirt": coat, "legs": "trousers", "feet": "shoes"}
+	if helm == "kettle":
+		o = {"helm": helm, "kit": "half", "coat": coat, "coif": true}
+	Outfits.dress(st, o)
+	Figures.level = level
 	return st.commit()
 
 func _town(root: Node3D) -> void:

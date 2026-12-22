@@ -12,7 +12,7 @@ global uniform vec4 curve;      // the round horizon (see air.gdshaderinc)
 void vertex() {
 	float sc = max(length(MODEL_MATRIX[0].xyz), 0.0001);
 	float d = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
-	VERTEX += NORMAL * clamp(d * px / sc, width * 0.35, width);
+	VERTEX += NORMAL * clamp(d * px / sc, width * 0.35, width) * (UV.y < -0.5 ? 0.0 : 1.0);      // none on eyes and lips
 	if (curve.z > 0.0) {
 		vec2 c = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz - curve.xy;
 		VERTEX.y -= dot(c, c) * curve.z / max(MODEL_MATRIX[1][1], 0.01);

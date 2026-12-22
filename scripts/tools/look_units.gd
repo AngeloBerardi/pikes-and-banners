@@ -29,6 +29,9 @@ func _ready() -> void:
 		if a.begins_with("--only=men"):
 			_cast(mat, a.trim_prefix("--only=men").trim_prefix(":"))
 			return
+		if a.begins_with("--only=film"):
+			_film(mat, a.trim_prefix("--only=film").trim_prefix(":"))
+			return
 		if a.begins_with("--only=beasts"):
 			_beasts()
 			return
@@ -92,16 +95,21 @@ func _shoot() -> void:
 func _cast(mat: ShaderMaterial, list: String) -> void:
 	var ink := ShaderMaterial.new()
 	ink.shader = load("res://shaders/soldier_ink.gdshader")
-	ink.set_shader_parameter("width", 0.03)
+	ink.set_shader_parameter("width", 0.020)
 	mat.next_pass = ink
 	var kinds := ["sword", "spear", "archer", "halberd", "recruit", "rotella", "zweihander", "knight", "cav", "captain"]
 	if list != "":
 		kinds = Array(list.split(","))
-	# rows: standing, marching, the blow drawn back, the blow struck, bracing, cheering, fallen
-	var states := [Color(0.1, 0, 0, 0), Color(0.3, 1.0, 0, 1), Color(0.5, 0, 0.19, 0), Color(0.7, 0, 0.42, 1), Color(0.2, 0, 0, 4), Color(0.4, 0, 0, 9), Color(0.6, -1, 0, 0)]
+	# three rows: at ease, on guard, marching, running, braced; the three deeds, struck, knocked down;
+	# cheering, running for his life and two deaths, sitting
+	var on := 0.96
+	var states := [Color(0.1, 0, 0, 0), Color(0.3, 0, 0, 1 + on), Color(0.5, 1.0, 0, on), Color(0.7, 1.6, 0, 1), Color(0.2, 0, 0, 4 + on),
+		Color(0.4, 0, 0.32, on), Color(0.6, 0, 1.32, 1 + on), Color(0.8, 0, 2.60, on), Color(0.15, 0, 3.25, 1 + on), Color(0.35, 0, 4.30, on),
+		Color(0.55, 0, 0, 9), Color(0.75, 1.6, 0, 12), Color(0.95, -1, 0, 0), Color(0.25, -1, 1, 1), Color(0.45, 0, 0, 16)]
 	for k in kinds.size():
 		var kind: String = kinds[k]
-		var wide := 3.2 if BattleView.MOUNTED.has(kind) else 1.7
+		var mounted := BattleView.MOUNTED.has(kind)
+		var wide := 3.4 if mounted else 1.75
 		var m := MultiMesh.new()
 		m.transform_format = MultiMesh.TRANSFORM_3D
 		m.use_custom_data = true
@@ -111,25 +119,83 @@ func _cast(mat: ShaderMaterial, list: String) -> void:
 		for q in states.size():
 			var c: Color = states[q]
 			c.r = fmod(c.r + k * 0.37, 1.0)
-			c.b += BattleView.blow_style(kind)
-			var bs := Basis(Vector3.UP, PI * 0.82)
-			var y := 0.0
-			if q == 6:
-				bs = bs * (Basis(Vector3.BACK, -PI * 0.5) if BattleView.MOUNTED.has(kind) else Basis(Vector3.RIGHT, PI * 0.5))
-				y = 0.32 if BattleView.MOUNTED.has(kind) else 0.12
-			m.set_instance_transform(q, Transform3D(bs, Vector3(q * wide, y, k * -40.0)))
+			var bs := Basis(Vector3.UP, PI * 0.80)
+			if q >= 12 and mounted:
+				bs = bs * Basis(Vector3.BACK, -PI * 0.5)
+			m.set_instance_transform(q, Transform3D(bs, Vector3((q % 5) * wide, 0.32 if q >= 12 and mounted else 0.0, k * -90.0 - (q / 5) * 30.0)))
 			m.set_instance_color(q, Color.WHITE)
 			m.set_instance_custom_data(q, c)
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = m
 		mi.material_override = mat
+		mi.custom_aabb = AABB(Vector3(-5, -2, k * -90.0 - 70.0), Vector3(30, 8, 80))
 		add_child(mi)
-		var z := k * -40.0
-		stops.append(["%s_a" % kind, Vector3(wide * 1.0, 1.7 * wide / 1.7, z + 4.6 * wide), Vector3(wide * 1.5, 1.0 if wide < 3 else 1.3, z)])
+		for row in 3 if list != "" else 1:
+			var z := k * -90.0 - row * 30.0
+			stops.append(["%s_%s" % [kind, "abc"[row]], Vector3(wide * 2.0, 1.9 if not mounted else 3.0, z + 4.7 * wide), Vector3(wide * 2.0, 0.95 if not mounted else 1.35, z)])
 		if list != "" or k in [0, 7]:
-			stops.append(["%s_b" % kind, Vector3(wide * 4.6, 1.7 * wide / 1.7, z + 4.6 * wide), Vector3(wide * 5.0, 1.0 if wide < 3 else 1.3, z)])
-			stops.append(["%s_face" % kind, Vector3(-0.35, 1.75 if wide < 3 else 2.5, z + 1.9), Vector3(0, 1.45 if wide < 3 else 2.15, z)])
+			var z := k * -90.0
+			stops.append(["%s_face" % kind, Vector3(wide - 0.45, 1.75 if not mounted else 2.6, z + 1.75), Vector3(wide, 1.42 if not mounted else 2.2, z)])
 	_shoot()
+
+## the same men in motion, a picture each frame, to be sewn into a film
+## (--only=film or film:sword,pike,...; run it with --fixed-fps 24)
+var film: Array = []       # [multimesh, kind] of who plays
+var film_t := 0.0
+func _film(mat: ShaderMaterial, list: String) -> void:
+	var ink := ShaderMaterial.new()
+	ink.shader = load("res://shaders/soldier_ink.gdshader")
+	mat.next_pass = ink
+	var kinds: Array = Array(list.split(",")) if list != "" else ["sword", "pike", "archer", "zweihander", "spear"]
+	for k in kinds.size():
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.use_custom_data = true
+		m.use_colors = true
+		m.mesh = MeshKit.soldier(kinds[k])
+		m.instance_count = 1
+		m.set_instance_color(0, Color.WHITE)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = m
+		mi.material_override = mat
+		mi.position = Vector3((k - (kinds.size() - 1) * 0.5) * 1.45, 0, absf(k - (kinds.size() - 1) * 0.5) * -0.5)
+		mi.rotation.y = PI * 0.86
+		mi.custom_aabb = AABB(Vector3(-4, -1, -4), Vector3(8, 7, 8))
+		add_child(mi)
+		film.append([m, kinds[k]])
+	cam = Camera3D.new()
+	cam.fov = 30
+	add_child(cam)
+	cam.position = Vector3(0, 1.7, 1.42 * kinds.size() + 0.9)
+	cam.look_at(Vector3(0, 1.08, 0))
+
+func _film_step(d: float) -> void:
+	film_t += d
+	for k in film.size():
+		var m: MultiMesh = film[k][0]
+		var t := film_t - k * 0.12
+		var shoots := Outfits.shoots(film[k][1])
+		var c := Color(0.13 + k * 0.21, 0.0, 0.0, float(k % 2))
+		# at ease, on guard, three deeds, a blow taken, a march, a run, the cheer
+		if t < 11.0:
+			c.a += 0.95 * smoothstep(1.2, 2.1, t)
+		var order := [[2.6, 1.1, 2.0], [3.7, 2.4, 0.0], [6.3, 1.15, 1.0]] if shoots else [[2.6, 1.15, 0.0], [4.0, 1.2, 1.0], [5.5, 1.15, 2.0]]
+		for o: Array in order:
+			if t >= o[0] and t < o[0] + o[1]:
+				c.b = o[2] + clampf((t - o[0]) / o[1], 0.002, 0.99)
+		if t >= 7.6 and t < 8.15:
+			c.b = 3.0 + clampf((t - 7.6) / 0.55, 0.002, 0.99)
+		c.g = 1.0 * smoothstep(8.4, 8.7, t) + 0.6 * smoothstep(9.9, 10.2, t)
+		if t > 11.6:
+			c.g = 0.0
+			c.a = float(k % 2) + 8.0
+		elif t > 11.2:
+			c.g *= 1.0 - (t - 11.2) / 0.4
+		m.set_instance_custom_data(0, c)
+		m.set_instance_transform(0, Transform3D.IDENTITY)
+	get_viewport().get_texture().get_image().save_jpg(out + "/f_%04d.jpg" % frame, 0.93)
+	if film_t > 13.4:
+		get_tree().quit()
 
 ## every wild beast, two by two (--only=beasts)
 func _beasts() -> void:
@@ -190,6 +256,9 @@ var troop_mode := false
 var troop_shot := 0
 func _process(_d: float) -> void:
 	frame += 1
+	if not film.is_empty():
+		_film_step(_d)
+		return
 	if not stops.is_empty():
 		var i := frame / 5
 		if frame % 5 == 4:

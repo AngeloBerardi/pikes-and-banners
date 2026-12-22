@@ -581,8 +581,12 @@ func _camp(world: Node3D) -> void:
 		# they are still on the road: each will walk to his place
 		_spots = men.map(func(m): return [o + m[1], m[2]])
 		men = []
-	for m in men:
-		life.stand("hero" if m[0] == "captain" and not look.is_empty() else m[0], o + m[1], m[2])
+	for k in men.size():
+		var m: Array = men[k]
+		# those nearest the fire sit down, their faces to it
+		var by: Vector2 = Vector2(0.2, 0.9) - m[1]
+		var sits: bool = k > 0 and by.length() < 2.3 and not BattleView.MOUNTED.has(m[0])
+		life.stand("hero" if m[0] == "captain" and not look.is_empty() else m[0], o + m[1], atan2(-by.x, -by.y) if sits else float(m[2]), sits)
 	var fire := OmniLight3D.new()
 	fire.light_color = Color(1.0, 0.62, 0.26)
 	fire.omni_range = 6.0

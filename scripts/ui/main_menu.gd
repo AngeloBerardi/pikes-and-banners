@@ -179,7 +179,7 @@ func _credits() -> void:
 	p.add_child(v)
 	v.add_child(Brand.pic(Brand.wide_tex(), 150.0))
 	v.add_child(UI.title(L.t("Crediti"), 28, UI.BRASS))
-	for line in ["Motore di gioco: Godot Engine (licenza MIT).", "Caratteri: Cinzel e Alegreya Sans (licenza OFL).", "Modelli, paesaggi, icone, suoni e musica sono generati dal codice del gioco."]:
+	for line in ["Motore di gioco: Godot Engine (licenza MIT).", "Caratteri: Cinzel e Alegreya Sans (licenza OFL).", "Paesaggi, animali, vestiti, armi, icone, suoni e musica sono generati dal codice del gioco.", "I corpi delle figure vengono da MakeHuman, i movimenti da Mesh2Motion (pubblico dominio, CC0)."]:
 		v.add_child(UI.wrap(L.t(line), 18, UI.PARCH))
 	v.add_child(UI.primary(L.t("Chiudi"), func(): box.queue_free()))
 	box.add_child(UI.center(p))

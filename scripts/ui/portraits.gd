@@ -53,7 +53,7 @@ static func unit(type: String, w: int, h: int, team := TEAM) -> Texture2D:
 	var mounted := kind in ["cav", "knight", "gendarme", "captain", "mxbow", "stradiot", "brenta"] or kind in BattleView.MOUNTED
 	var key := "u|%s|%d|%d|%s" % [type, w, h, team.to_html(false)]
 	var job := {"mesh": "s|" + kind, "kind": kind, "team": team, "id": float(absi(hash(type)) % 97) / 97.0,
-		"yaw": 0.95 if mounted else 0.5, "y": 1.62 if mounted else 1.44, "high": 2.65 if mounted else 1.46, "ink": 0.014 if mounted else 0.01}
+		"yaw": 0.95 if mounted else 0.5, "y": 1.62 if mounted else 1.44, "high": 2.65 if mounted else 1.46, "ink": 0.010 if mounted else 0.007}
 	match String(TroopSpecs.SPECS.get(kind, {}).get("mount", "")):
 		"elephant":
 			job["y"] = 2.1 if not TroopSpecs.SPECS[kind].get("tower", false) else 2.25
@@ -69,19 +69,19 @@ static func unit(type: String, w: int, h: int, team := TEAM) -> Texture2D:
 ## the captain as the player made him
 static func captain(look: Dictionary, size := 96) -> Texture2D:
 	var k := Aspetto.key(look)
-	var job := {"mesh": "h|" + k, "hero": look.duplicate(), "mode": "bust", "team": TEAM, "id": 0.3, "yaw": 0.38, "y": 1.55, "high": 0.8, "ink": 0.006}
+	var job := {"mesh": "h|" + k, "hero": look.duplicate(), "mode": "bust", "team": TEAM, "id": 0.3, "yaw": 0.38, "y": 1.605, "high": 0.60, "ink": 0.0035}
 	return _request("hb|%s|%d" % [k, size], size, size, job)
 
 static func captain_riding(look: Dictionary, w: int, h: int) -> Texture2D:
 	var k := Aspetto.key(look)
-	var job := {"mesh": "r|" + k, "hero": look.duplicate(), "mode": "rider", "team": TEAM, "id": 0.3, "yaw": -0.85, "y": 1.5, "high": 3.1, "ink": 0.014}
+	var job := {"mesh": "r|" + k, "hero": look.duplicate(), "mode": "rider", "team": TEAM, "id": 0.3, "yaw": -0.85, "y": 1.5, "high": 3.1, "ink": 0.010}
 	return _request("hr|%s|%d|%d" % [k, w, h], w, h, job)
 
 ## head and shoulders of somebody with a name; the same name always has the same face
 static func bust(look: String, who: String, female := false, size := 96, team := TEAM) -> Texture2D:
 	var key := "b|%s|%s|%s|%d|%s" % [look, who, female, size, team.to_html(false)]
 	var job := {"mesh": "b|%s|%s" % [look, female], "look": look, "female": female, "team": team,
-		"id": float(absi(hash(who)) % 997) / 997.0, "yaw": 0.38, "y": 1.585, "high": 0.7, "ink": 0.006}
+		"id": float(absi(hash(who)) % 997) / 997.0, "yaw": 0.38, "y": 1.605, "high": 0.60, "ink": 0.0035}
 	return _request(key, size, size, job)
 
 static func _request(key: String, w: int, h: int, job: Dictionary) -> Texture2D:

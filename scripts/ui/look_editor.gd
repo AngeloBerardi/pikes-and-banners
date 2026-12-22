@@ -121,12 +121,12 @@ func _model() -> void:
 		_flag.material_override = _material(0.03)
 	Figures.fine = fine
 	Figures.lo = lo
-	_fig.material_override = _material(0.006 if view == "volto" else 0.012)
+	_fig.material_override = _material(0.0035 if view == "volto" else 0.007)
 	_place()
 
 func _place() -> void:
 	# middle of the frame, height shown, shift to the side
-	var f: Array = {"volto": [1.55, 0.9], "figura": [1.18, 2.7], "cavallo": [1.52, 3.35]}[view]
+	var f: Array = {"volto": [1.585, 0.66], "figura": [1.18, 2.7], "cavallo": [1.52, 3.35]}[view]
 	var high: float = f[1]
 	var dist := high * 0.5 / tan(deg_to_rad(_cam.fov * 0.5))
 	_cam.position = Vector3(0, float(f[0]) + dist * 0.09, dist)

@@ -1,6 +1,6 @@
 extends Control
 ## Every unit portrait and a few busts on one sheet (to judge the studio).
-## xvfb-run godot --path . --rendering-driver opengl3 -- --portraits=/tmp/p [--only=hero]
+## xvfb-run godot --path . --rendering-driver opengl3 -- --portraits=/tmp/p [--only=hero|troops|close]
 ## (`hero`: a sheet of captains as the player may make them)
 
 var out := "/tmp/p"
@@ -19,6 +19,16 @@ func _ready() -> void:
 	if "--only=hero" in OS.get_cmdline_user_args():
 		_heroes(flow)
 		return
+	if "--only=close" in OS.get_cmdline_user_args():
+		# four faces as large as they come
+		flow.columns = 4
+		for l in [Aspetto.standard(), Aspetto.random(114, 1), Aspetto.random(100, 0), Aspetto.random(135, 1)]:
+			l["hat"] = 0
+			flow.add_child(_pic(Portraits.captain(l, 300)))
+		await _ready_all()
+		await _shot("close")
+		get_tree().quit()
+		return
 	if "--only=troops" in OS.get_cmdline_user_args():
 		_troops(flow)
 		return
@@ -28,7 +38,7 @@ func _ready() -> void:
 		flow.add_child(_pic(Portraits.unit(t, 114, 132)))
 	for b in [["captain", "Il Capitano", false], ["soldier", "Berta", true], ["merchant", "Nino", false], ["scout", "Ghita", true], ["noble", "Ser Ruggero", false], ["noble", "Donna Filippa", true], ["friar", "Fra Anselmo", false]]:
 		flow.add_child(_pic(Portraits.bust(b[0], b[1], b[2], 114)))
-	await get_tree().create_timer(2.5).timeout
+	await _ready_all()
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(out + "/portraits.png")
 	get_tree().quit()
@@ -43,7 +53,7 @@ func _troops(flow: GridContainer) -> void:
 		var col: Color = DB.faction_color(String(DB.unit(t).get("realm", "player")))
 		flow.add_child(_pic(Portraits.unit(t, 140, 168, col)))
 		if (k + 1) % 24 == 0 or k == ids.size() - 1:
-			await get_tree().create_timer(3.5).timeout
+			await _ready_all()
 			await _shot("troops%d" % sheet)
 			sheet += 1
 			for ch in flow.get_children():
@@ -65,7 +75,7 @@ func _heroes(flow: GridContainer) -> void:
 		looks.append(l)
 	for i in looks.size():
 		flow.add_child(_pic(Portraits.captain(looks[i], 200)))
-	await get_tree().create_timer(3.0).timeout
+	await _ready_all()
 	await _shot("busts")
 	for ch in flow.get_children():
 		ch.queue_free()
@@ -75,9 +85,16 @@ func _heroes(flow: GridContainer) -> void:
 		l["horse"] = i % Aspetto.HORSES.size()
 		l["bard"] = i % 3
 		flow.add_child(_pic(Portraits.captain_riding(l, 300, 340)))
-	await get_tree().create_timer(3.0).timeout
+	await _ready_all()
 	await _shot("riders")
 	get_tree().quit()
+
+## until every picture has been taken, however slow the machine
+func _ready_all() -> void:
+	await get_tree().process_frame
+	while Portraits._running:
+		await get_tree().process_frame
+	await get_tree().create_timer(0.3).timeout
 
 func _shot(n: String) -> void:
 	await RenderingServer.frame_post_draw
