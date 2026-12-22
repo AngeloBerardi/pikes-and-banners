@@ -1605,6 +1605,12 @@ func _draw_goal() -> void:
 	var way := Vector2(Mappa.dx(me.x, at.x), at.y - me.y).rotated(yaw).normalized()
 	var k := minf(box.size.x * 0.5 / maxf(0.01, absf(way.x)), box.size.y * 0.5 / maxf(0.01, absf(way.y)))
 	var e := mid + way * k
+	# not under the globe, nor behind the card that names it
+	var full := names.get_global_rect()
+	if e.x > full.end.x - 330.0 and e.y < 250.0:
+		e = Vector2(full.end.x - 345.0, e.y) if way.y < -0.7 else Vector2(e.x, 265.0)
+	elif e.x < 470.0 and e.y < 270.0:
+		e = Vector2(490.0, e.y) if way.y < -0.7 else Vector2(e.x, 285.0)
 	names.draw_circle(e, 25.0, Color(0.08, 0.05, 0.03, 0.85))
 	names.draw_arc(e, 25.0, 0, TAU, 40, UI.BRASS.lightened(0.2 * glow), 2.5, true)
 	var side := way.orthogonal()

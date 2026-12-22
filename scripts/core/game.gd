@@ -210,6 +210,9 @@ func save_campaign(now := false) -> void:
 			_again = true
 			return
 		WorkerThreadPool.wait_for_task_completion(_saving)
+	_write_aside()
+
+func _write_aside() -> void:
 	var picture := campaign.to_dict().duplicate(true)
 	_saving = WorkerThreadPool.add_task(func(): Salvataggio.write(picture))
 

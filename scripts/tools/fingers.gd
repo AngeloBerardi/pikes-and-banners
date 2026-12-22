@@ -157,6 +157,22 @@ func _run() -> void:
 	check(sw.pos == others[0] and bow.pos == others[1], "gli altri non si muovono")
 	b._undo()
 	check(sp.pos.distance_to(was) < 0.1, "annulla lo rimette al suo posto")
+	# held at the edge of the screen, it pulls the view along
+	var eye: Vector3 = b.pivot
+	flag = b.tag_pos[sp.id] - Vector2(0, 22)
+	await touch(flag, true)
+	await slide(flag, Vector2(10, flag.y))
+	await _frames(24)
+	await touch(Vector2(10, flag.y), false)
+	await _frames(2)
+	check(b.pivot.x < eye.x - 5.0 and sp.pos.x < was.x - 5.0, "tenuto al bordo dello schermo, porta con sé la visuale (%.0f → %.0f, reparto a %.0f)" % [eye.x, b.pivot.x, sp.pos.x])
+	b._undo()
+	# from here on the eye is high: the whole zone in sight
+	b.flying = false
+	b.pivot = Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 3.0)
+	b.dist = 185.0
+	hill = b.dist
+	await _frames(3)
 	await swipe(centre(card.call(bow.id)), spot.call(Vector2(170, 212)))
 	check(b.view.centroid(bow).distance_to(Vector2(170, 212)) < 6.0, "trascino la carta sul campo: il reparto va lì (%s)" % str(b.view.centroid(bow)))
 	b.sel = [sw.id]
@@ -270,7 +286,10 @@ func _run() -> void:
 		return PixelArt.to_screen(m.svc, m.cam.unproject_position(m.view.world(p.x, p.y)))
 	b = m
 	sp = sim.regs[ids[1]]
-	await _frames(2)
+	b.flying = false
+	b.pivot = Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 3.0)
+	b.dist = 185.0
+	await _frames(3)
 	flag = b.tag_pos[sp.id] - Vector2(0, 22)
 	from = b._field_point(flag)
 	was = sp.pos

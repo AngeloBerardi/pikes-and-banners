@@ -56,20 +56,16 @@ func _run() -> void:
 		b._start()
 		await _frames(30)
 		await _shot("1_pochi_via")
-		var guard := 0
-		while not b.clashed and guard < 1500 and b.sim.phase == "battle":
-			_step(b, 1)
-			guard += 1
-			if guard % 10 == 0:
-				await _frames(1)
-		b.peek_t = 0.0
-		var c: Vector2 = b._mine().map(func(id): return b.view.centroid(b.sim.regs[id])).reduce(func(x, y): return x + y, Vector2.ZERO) / b._mine().size()
-		b.pivot = Vector3(c.x, 0, c.y - 4.0)
-		b.dist = 40.0
-		b.flying = false
-		for q in 4:
-			_step(b, 4)
-			await _shot("1_pochi_mischia_%d" % q)
+		# from here on the battle runs by itself, four times as fast, and the eye does what the player sees
+		b.paused = false
+		b._on_card(-1)
+		b._o_charge()
+		b.speed = 4.0
+		for q in 9:
+			await _frames(26)
+			if b.sim.phase != "battle":
+				break
+			await _shot("1_pochi_segue_%d" % q)
 	if only in ["", "open"]:
 		var b := await _open([["swords", 60], ["spears", 60], ["archers", 60], ["knights", 40], ["stradiots", 40], ["pikes", 60]], [["pikes", 60], ["halberds", 60]])
 		await _shot("2_molti")

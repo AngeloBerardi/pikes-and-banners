@@ -111,7 +111,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.035, 0.03, 0.80))
 	var at := _frame.global_position - global_position + _frame.size * 0.5
 	var k := smoothstep(_swap, _swap + 0.5, _t)
-	if k <= 0.0:
+	if k <= 0.03:
 		return
 	# rays of brass turning slowly behind him
 	for q in 14:
