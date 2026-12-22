@@ -1506,7 +1506,7 @@ func autoresolve(pid: int) -> Dictionary:
 
 # ---------------------------------------------------------------- save
 func to_dict() -> Dictionary:
-	return {"v": VERSION, "seed": seed, "hours": hours, "towns": towns, "parties": parties, "gold": gold, "rep": rep,
+	return {"v": VERSION, "seed": seed, "hours": hours, "shape": _shape(), "towns": towns, "parties": parties, "gold": gold, "rep": rep,
 		"wars": wars, "contract": contract, "next_id": next_id, "log": chron, "renown": renown, "rng": rng.state,
 		"food": food, "weather": weather, "equip": equip, "cargo": cargo, "mules": mules, "wagons": wagons, "paid": paid,
 		"deeds": deeds, "ambitions": ambitions, "follow": follow, "victory": victory, "wound": wound, "captive": captive, "companions": companions, "allies": allies, "maps": maps,
@@ -1519,10 +1519,86 @@ func to_dict() -> Dictionary:
 		"ledger": ledger, "orders": orders, "guild": guild, "bank": bank, "holdings": holdings, "news": news, "stored": stored,
 		"voyage": voyage, "ship": ship, "seen": Marshalls.raw_to_base64(seen)}
 
+var whole := false             # the save has been read to the end (a script error stops halfway)
+
+## the fingerprint of the coasts: if a new version draws the world differently, the save knows
+func _shape() -> int:
+	var h := 17
+	for k in range(0, heights.size(), 211):
+		h = (h * 31 + (1 if heights[k] > Mappa.LOW and heights[k] < Mappa.HIGH else 0)) & 0x7fffffff
+	return h
+
+## what a new version no longer knows (a troop, a piece of armour, a good) is taken out before it is read
+static func _known(d: Dictionary) -> void:
+	for p in d.get("parties", []):
+		p["regs"] = (p.get("regs", []) as Array).filter(func(r): return DB.UNITS.has(r.get("type", "")))
+	for t in d.get("towns", []):
+		for key in ["pool", "gar", "garrison"]:
+			if t.get(key) is Dictionary:
+				for u in (t[key] as Dictionary).keys():
+					if not DB.UNITS.has(u):
+						t[key].erase(u)
+			elif t.get(key) is Array:
+				t[key] = (t[key] as Array).filter(func(r): return not (r is Dictionary) or DB.UNITS.has(r.get("type", "")))
+	for u in (d.get("prisoners", {}) as Dictionary).keys():
+		if not DB.UNITS.has(u):
+			d["prisoners"].erase(u)
+	for id in (d.get("inv", {}) as Dictionary).keys():
+		if not Armeria.ITEMS.has(id):
+			d["inv"].erase(id)
+	for s in (d.get("gear", {}) as Dictionary).keys():
+		if str(d["gear"][s]) != "" and not Armeria.ITEMS.has(str(d["gear"][s])):
+			d["gear"][s] = ""
+
+## the coasts have moved under the save: whoever finds himself in the sea is brought to the nearest shore
+func _ashore() -> void:
+	Mappa.label_lands(self)
+	var moved := 0
+	for t in towns + sites:
+		if not passable(float(t["x"]), float(t["y"])):
+			var p := Mappa.snap(self, Vector2(t["x"], t["y"]))
+			t["x"] = p.x
+			t["y"] = p.y
+			moved += 1
+	for p in parties:
+		if not passable(float(p["x"]), float(p["y"])) and not (p["kind"] == "player" and not voyage.is_empty()):
+			var q := Mappa.snap(self, Vector2(p["x"], p["y"]))
+			p["x"] = q.x
+			p["y"] = q.y
+			p["tx"] = q.x
+			p["ty"] = q.y
+	for t in towns + parties:
+		t["land"] = maxi(0, Mappa.land_at(self, Vector2(t["x"], t["y"])))
+	if moved > 0:
+		_note("Le carte sono state ridisegnate: qualche luogo ha cambiato posto.")
+
+## the same captain, with his men, his purse and his gear, in a new world: for saves of a world that this
+## version can no longer read
+static func heir(old: Dictionary) -> Campaign:
+	old = old.duplicate(true)
+	_known(old)
+	var hero0: Dictionary = old.get("hero", {})
+	var c := Campaign.new()
+	c.new_game(int(old.get("seed", 1)) + 1, {"name": str(hero0.get("name", "Il Capitano")), "origin": str(hero0.get("origin", "mercenario")), "look": hero0.get("look", {}), "diff": int(old.get("diff", 1))})
+	var d: Dictionary = JSON.parse_string(JSON.stringify(c.to_dict()))
+	for k in ["hero", "gold", "renown", "inv", "gear", "food", "mules", "wagons", "companions", "morale", "deeds", "cargo", "equip"]:
+		if old.has(k) and typeof(old[k]) in [typeof(d.get(k)), TYPE_FLOAT, TYPE_INT]:
+			d[k] = old[k]
+	var men0: Array = old["parties"][0].get("regs", []) if not (old.get("parties", []) as Array).is_empty() else []
+	if not men0.is_empty():
+		d["parties"][0]["regs"] = men0.map(func(r): return {"type": r["type"], "men": int(r.get("men", 1)), "xp": int(r.get("xp", 0)), "px": int(r.get("px", 0))})
+	var n := Campaign.new()
+	n.from_dict(d)
+	n._note("Il mondo è stato ridisegnato: %s e la sua compagnia ripartono da qui, con uomini, borsa e armi.", [str(hero0.get("name", "Il Capitano"))])
+	return n
+
 func from_dict(d: Dictionary) -> void:
+	whole = false
+	_known(d)
 	seed = int(d["seed"])
 	rng.seed = seed
 	_terrain()
+	var redrawn: bool = d.has("shape") and int(d["shape"]) != _shape()
 	hours = float(d["hours"])
 	towns = d["towns"]
 	parties = d["parties"]
@@ -1566,6 +1642,9 @@ func from_dict(d: Dictionary) -> void:
 	for st in sites:
 		st["id"] = int(st["id"])
 		st["used"] = int(st["used"])
+	if redrawn:
+		voyage = d.get("voyage", {})
+		_ashore()
 	Strade.build(self)
 	Mare.load_fix(self, d)
 	Commercio.load_fix(self, d)
@@ -1712,6 +1791,7 @@ func from_dict(d: Dictionary) -> void:
 		for r in p["regs"]:
 			r["men"] = int(r["men"])
 			r["xp"] = int(r["xp"])
+	whole = true
 
 ## what a battle teaches the captain
 func _battle_practice(e: Dictionary, res: Dictionary) -> void:

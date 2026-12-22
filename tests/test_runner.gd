@@ -348,6 +348,7 @@ func _initialize() -> void:
 	_placing()
 	_story()
 	_doors()
+	_saves()
 	_tongues()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
@@ -1440,3 +1441,67 @@ func _camp() -> void:
 		if t["f"] == foe:
 			break
 	check(t["f"] == foe and not t.has("siege"), "camp: a town nobody relieves falls")
+
+## a campaign on disk outlives a torn file, a new version, a world drawn anew
+func _saves() -> void:
+	Salvataggio.folder = "user://prova_salvataggi_"
+	for f in [Salvataggio.MAIN, Salvataggio.PREV, Salvataggio.TMP, Salvataggio.SHELF]:
+		DirAccess.remove_absolute(Salvataggio.folder + f)
+	var c := Campaign.new()
+	c.new_game(31, {"name": "Ginevra", "origin": "mercante"})
+	c.gold = 4321
+	c.hero["lvl"] = 7
+	check(Salvataggio.write(c.to_dict()) and not FileAccess.file_exists(Salvataggio.folder + Salvataggio.TMP), "saves: written whole, nothing left behind")
+	c.hours += 200.0
+	c.gold = 5000
+	check(Salvataggio.write(c.to_dict()) and int(Salvataggio.read(Salvataggio.PREV)["gold"]) == 4321, "saves: the spare is the one of days before")
+	c.hours += 5.0
+	Salvataggio.write(c.to_dict())
+	c.hours += 5.0
+	c.gold = 5100
+	Salvataggio.write(c.to_dict())
+	check(int(Salvataggio.read(Salvataggio.PREV)["gold"]) == 5000 and int(Salvataggio.read(Salvataggio.MAIN)["gold"]) == 5100, "saves: the spare is not overwritten at every save")
+	# the file is torn
+	var f := FileAccess.open(Salvataggio.folder + Salvataggio.MAIN, FileAccess.WRITE)
+	f.store_string("{\"v\": 5, \"hero\": {\"na")
+	f.close()
+	check(int(Salvataggio.best().get("gold", 0)) == 5000 and Salvataggio.candidates().size() == 1, "saves: with a torn file the spare is used")
+	Salvataggio.write(c.to_dict())
+	Salvataggio.shelve()
+	check(Salvataggio.best().is_empty() and int(Salvataggio.read(Salvataggio.SHELF)["gold"]) == 5100, "saves: a new campaign puts the old one on the shelf")
+	var c2 := Campaign.new()
+	c2.new_game(32, {"name": "Bruno"})
+	Salvataggio.write(c2.to_dict())
+	Salvataggio.swap()
+	check(Salvataggio.best()["hero"]["name"] == "Ginevra" and Salvataggio.read(Salvataggio.SHELF)["hero"]["name"] == "Bruno", "saves: and the two can change places")
+	# a save of an older world
+	var d: Dictionary = JSON.parse_string(JSON.stringify(c.to_dict()))
+	d["v"] = 4
+	d.erase("towns")
+	d["parties"][0]["regs"].append({"type": "truppa_che_non_esiste", "men": 9, "xp": 1})
+	d["inv"]["arma_che_non_esiste"] = 2
+	var h := Campaign.heir(d)
+	check(h.whole and h.hero["name"] == "Ginevra" and int(h.hero["lvl"]) == 7 and h.gold == 5100, "saves: the captain of an old world begins again with what he had")
+	check(h.men(h.me()) == c.men(c.me()) and not h.inv.has("arma_che_non_esiste") and h.towns.size() > 40, "saves: his men too, less what is no longer known")
+	for k in 40:
+		h.advance(1.0)
+	check(h.day() >= 2, "saves: and the new world lives")
+	# the coasts are drawn differently
+	d = JSON.parse_string(JSON.stringify(c.to_dict()))
+	d["shape"] = 12345
+	var sea := Vector2.ZERO
+	for k in range(0, c.heights.size(), 97):
+		var p := Vector2(k % Mappa.NX, k / Mappa.NX) * Mappa.CELL
+		if p.y > 400.0 and p.y < 2400.0 and not c.passable(p.x, p.y):
+			sea = p
+			break
+	d["towns"][3]["x"] = sea.x
+	d["towns"][3]["y"] = sea.y
+	d["parties"][0]["x"] = sea.x
+	d["parties"][0]["y"] = sea.y
+	var s := Campaign.new()
+	s.from_dict(d)
+	check(s.whole and s.passable(s.towns[3]["x"], s.towns[3]["y"]) and s.passable(s.me()["x"], s.me()["y"]), "saves: who finds himself in the sea is brought ashore")
+	for x in [Salvataggio.MAIN, Salvataggio.PREV, Salvataggio.TMP, Salvataggio.SHELF]:
+		DirAccess.remove_absolute(Salvataggio.folder + x)
+	Salvataggio.folder = "user://"

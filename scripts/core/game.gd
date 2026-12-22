@@ -1,15 +1,16 @@
 extends Node
 ## Flow between screens, the running campaign and the battle hand-off.
 
-const SAVE := "user://campaign.json"
 var main: Node
 var screen: Node
+var where := ""               # the name of the screen on show
 var campaign: Campaign
 var pending_battle := {}
 var battle_from := ""          # "quick" | "campaign" | "menu"
 var last_report := ""
 var tourney_round := 0
 var tourney_town := -1
+var tool_mode := not OS.get_cmdline_user_args().is_empty()      # a tool is driving: no entrances, no camera work of its own
 var no_save := false            # the rapid playtest must not touch the player's own save
 
 const SCREENS := {
@@ -22,21 +23,18 @@ const SCREENS := {
 	"duel": "res://scripts/battle/duel_screen.gd",
 }
 
-## the few facts of the saved campaign shown on the title screen ({} if there is none)
-func save_summary() -> Dictionary:
-	if not has_save():
-		return {}
-	var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
-	if not (d is Dictionary):
+## the few facts of a saved campaign shown on the title screen ({} if there is none)
+func save_summary(shelf := false) -> Dictionary:
+	_settle()
+	var d := Salvataggio.read(Salvataggio.SHELF) if shelf else Salvataggio.best()
+	if d.is_empty():
 		return {}
 	var men := 0
-	var parties: Array = d.get("parties", [])
-	if not parties.is_empty():
-		for r in parties[0].get("regs", []):
-			men += int(r.get("men", 0))
-	var hero: Dictionary = d.get("hero", {})
+	for r in d["parties"][0].get("regs", []):
+		men += int(r.get("men", 0))
+	var hero: Dictionary = d["hero"]
 	return {"name": str(hero.get("name", "")), "lvl": int(hero.get("lvl", 1)), "men": men, "gold": int(d.get("gold", 0)), "day": int(float(d.get("hours", 0.0)) / 24.0) + 1,
-		"look": Aspetto.fix(hero.get("look", {}))}
+		"look": Aspetto.fix(hero.get("look", {})), "old": int(d.get("v", 1)) < Campaign.VERSION}
 
 func goto(name: String) -> void:
 	if not name in ["battle", "duel"] and Settings.in_battle:
@@ -53,6 +51,7 @@ func goto(name: String) -> void:
 	var c := Control.new()
 	c.set_script(load(SCREENS[name]))
 	screen = c
+	where = name
 	main.add_child(c)
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if page:
@@ -62,6 +61,8 @@ func start_battle(cfg: Dictionary, from: String) -> void:
 	# in the campaign the battle is fought under the light of the hour it begins
 	if from != "quick" and campaign and not cfg.has("hour"):
 		cfg["hour"] = fmod(campaign.hours, 24.0)
+	if from == "campaign":
+		save_campaign()          # whatever happens on the field, you start again from its edge
 	pending_battle = cfg
 	battle_from = from
 	Settings.mark_battle(true)
@@ -147,6 +148,9 @@ func battle_finished(res: Dictionary) -> void:
 		goto("menu")
 
 func new_campaign(opts := {}) -> void:
+	_settle()
+	if not no_save and not tool_mode:
+		Salvataggio.shelve()
 	campaign = Campaign.new()
 	campaign.new_game(randi() % 1000000, opts)
 	if opts.get("story", false):
@@ -156,34 +160,32 @@ func new_campaign(opts := {}) -> void:
 	save_campaign()
 	goto("world")
 
-var old_save := false
 var fresh := false           # a campaign just begun: the map may offer the guided first steps
 var lesson_done := false     # back from a lesson: the title screen shows the lessons again
 
 func has_save() -> bool:
-	if not FileAccess.file_exists(SAVE):
-		return false
-	var f := FileAccess.open(SAVE, FileAccess.READ)
-	if f == null:
-		return false
-	var d = JSON.parse_string(f.get_as_text())
-	# campaigns of the old, smaller world cannot be continued
-	old_save = typeof(d) == TYPE_DICTIONARY and int(d.get("v", 1)) < Campaign.VERSION
-	return typeof(d) == TYPE_DICTIONARY and not old_save
+	_settle()
+	return not Salvataggio.best().is_empty()
 
+## the saved campaign, or the best that can be made of it: the spare of a few days before if the last is
+## damaged; a new world for the same captain and his men if the old one can no longer be read
 func load_campaign() -> bool:
-	var f := FileAccess.open(SAVE, FileAccess.READ)
-	if f == null:
-		return false
-	var d = JSON.parse_string(f.get_as_text())
-	if typeof(d) != TYPE_DICTIONARY:
-		return false
-	if int(d.get("v", 1)) < Campaign.VERSION:
-		# a campaign of the old, smaller world: its towns would stand in the sea
-		old_save = true
-		return false
-	campaign = Campaign.new()
-	campaign.from_dict(d)
+	_settle()
+	var saves := Salvataggio.candidates()
+	for d in saves:
+		if int(d.get("v", 1)) == Campaign.VERSION:
+			var c := Campaign.new()
+			c.from_dict(d.duplicate(true))
+			if c.whole:
+				return _take(c)
+	for d in saves:
+		var c := Campaign.heir(d)
+		if c.whole:
+			return _take(c)
+	return false
+
+func _take(c: Campaign) -> bool:
+	campaign = c
 	dress_company()
 	return true
 
@@ -191,12 +193,54 @@ func load_campaign() -> bool:
 func dress_company() -> void:
 	DB.player_color = Aspetto.colour(campaign.hero["look"])
 
-func save_campaign() -> void:
+var _saving := -1             # the task that is writing the campaign on disk
+var _again := false           # something changed while it was being written
+
+## A picture of the campaign is taken now; turning it into text and writing it is done aside, so that the
+## map does not stumble. `now`: wait for it (the app is about to be closed).
+func save_campaign(now := false) -> void:
 	if campaign == null or no_save:
 		return
-	var f := FileAccess.open(SAVE, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(campaign.to_dict()))
+	if now or OS.has_feature("headless"):
+		_settle()
+		Salvataggio.write(campaign.to_dict())
+		return
+	if _saving >= 0:
+		if not WorkerThreadPool.is_task_completed(_saving):
+			_again = true
+			return
+		WorkerThreadPool.wait_for_task_completion(_saving)
+	var picture := campaign.to_dict().duplicate(true)
+	_saving = WorkerThreadPool.add_task(func(): Salvataggio.write(picture))
+
+func _settle() -> void:
+	if _saving >= 0:
+		WorkerThreadPool.wait_for_task_completion(_saving)
+		_saving = -1
+	_again = false
+
+func _process(_delta: float) -> void:
+	if _saving >= 0 and WorkerThreadPool.is_task_completed(_saving):
+		var more := _again
+		_settle()
+		if more:
+			save_campaign()
+
+## The phone is taken away (a call, another app) or the window is closed: nothing must be lost, and a
+## battle left in the middle must not look like a crash the next time.
+func leaving() -> void:
+	if screen == null:
+		return
+	if campaign and where == "world":
+		save_campaign(true)
+	if Settings.in_battle:
+		Settings.mark_battle(false)
+		if "paused" in screen and "sim" in screen and screen.sim and screen.sim.phase == "battle":
+			screen.paused = true
+
+func returning() -> void:
+	if screen and "sim" in screen and screen.sim and screen.sim.phase in ["deploy", "battle"]:
+		Settings.mark_battle(true)
 
 ## A note from the chronicle in the player's language
 func note_text(n: Dictionary) -> String:

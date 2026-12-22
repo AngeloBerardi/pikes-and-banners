@@ -28,6 +28,9 @@ func _ready() -> void:
 	gap.custom_minimum_size = Vector2(0, 4)
 	col.add_child(gap)
 	var save := Game.save_summary()
+	if save.is_empty() and not Game.save_summary(true).is_empty():
+		Salvataggio.swap()       # a new campaign was never written: the one on the shelf comes back
+		save = Game.save_summary()
 	var go := func():
 		if Game.load_campaign():
 			Game.goto("world")
@@ -41,8 +44,8 @@ func _ready() -> void:
 	col.add_child(_big(UI.button(L.t("Impostazioni"), func(): Game.goto("settings"), 0, 52), "gear"))
 	if can_quit:
 		col.add_child(_big(UI.button(L.t("Esci"), func(): get_tree().quit(), 0, 52), "door"))
-	if Game.old_save:
-		col.add_child(UI.wrap(L.t("Con la 0.3 sono cambiati il mondo, gli assedi e le truppe: la vecchia campagna non si può continuare. Iniziatene una nuova."), 13, UI.BRASS))
+	if save.get("old", false):
+		col.add_child(UI.wrap(L.t("Il mondo è stato ridisegnato: il capitano riparte in terre nuove con i suoi uomini, la borsa e le armi."), 13, UI.BRASS))
 	col.add_child(UI.label(Brand.version_line(), 12, UI.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	# --- the small things, top right
 	var top := UI.hbox(8)
@@ -134,6 +137,15 @@ func _save_card(save: Dictionary) -> void:
 	row.add_child(v)
 	v.add_child(UI.title(L.t("Ultimo salvataggio"), 12, UI.BRASS))
 	v.add_child(UI.label(L.t("%s  ·  livello %d  ·  %d uomini  ·  %d fiorini  ·  giorno %d") % [save["name"], save["lvl"], save["men"], save["gold"], save["day"]], 15, UI.PARCH))
+	# the campaign that this one has replaced is not lost: the two change places
+	var shelf := Game.save_summary(true)
+	if not shelf.is_empty():
+		var sw := UI.button(L.t("Riprendi %s, giorno %d") % [shelf["name"], shelf["day"]], func():
+			Salvataggio.swap()
+			Game.goto("menu"), 0, 46)
+		sw.add_theme_font_size_override("font_size", 14)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(sw)
 	add_child(p)
 	p.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -141,22 +153,21 @@ func _save_card(save: Dictionary) -> void:
 	var half := SIDE * 0.5
 	p.offset_left = half; p.offset_right = half; p.offset_top = -14; p.offset_bottom = -14
 
+## a battle ended with the app closed: a quiet word on what has been done about it, that goes by itself
+## (what happened is written in the register, in the settings)
 func _crash_note() -> void:
 	Settings.crashed = false
-	var note := UI.card(12, Color(0.3, 0.08, 0.06, 0.9), UI.RED)
+	var note := PanelContainer.new()
+	note.add_theme_stylebox_override("panel", Ornate.card("normal", 12))
 	note.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	note.offset_left = -520; note.offset_top = 66; note.offset_right = -16
-	var nv := UI.vbox(6)
-	note.add_child(nv)
-	nv.add_child(UI.wrap(L.t("L'ultima battaglia si è chiusa di colpo. La grafica è scesa a «%s». Apri il registro e mandami uno screenshot.") % L.t(Settings.QUALITY[Settings.quality]["name"]), 17))
-	var st := Settings.last_stage()
-	if st != "":
-		nv.add_child(UI.wrap(st, 14, UI.PARCH))
-	var tr := Settings.trace_newest(5)
-	if tr != "":
-		nv.add_child(UI.wrap(tr, 13, UI.MUTED))
-	nv.add_child(UI.button(L.t("Apri il registro"), func(): UI.log_overlay(self), 0, 48))
+	note.offset_left = -440; note.offset_top = 66; note.offset_right = -16
+	note.add_child(UI.wrap(L.t("L'ultima battaglia si è interrotta: la campagna riparte da prima dello scontro. La grafica ora è «%s».") % L.t(Settings.QUALITY[Settings.quality]["name"]), 15, UI.PARCH))
 	add_child(note)
+	UI.slide_in(note, Vector2(60, 0), 0.4)
+	var tw := note.create_tween()
+	tw.tween_interval(9.0)
+	tw.tween_property(note, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(note.queue_free)
 
 func _credits() -> void:
 	var box := Control.new()
