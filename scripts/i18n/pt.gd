@@ -2941,4 +2941,5 @@ const T := {
 	"L'ultima battaglia si è interrotta: la campagna riparte da prima dello scontro. La grafica ora è «%s».": "A última batalha foi interrompida: a campanha recomeça antes do confronto. Os gráficos agora são «%s».",
 	"Le carte sono state ridisegnate: qualche luogo ha cambiato posto.": "Os mapas foram redesenhados: alguns lugares mudaram de sítio.",
 	"Il mondo è stato ridisegnato: %s e la sua compagnia ripartono da qui, con uomini, borsa e armi.": "O mundo foi redesenhado: %s e a sua companhia recomeçam daqui, com homens, bolsa e armas.",
+	"Fra feriti e sbandati ne tornano %d.": "Entre feridos e dispersos, voltam %d.",
 }

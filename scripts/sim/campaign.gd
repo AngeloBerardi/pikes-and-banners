@@ -102,7 +102,12 @@ var moved_today := false
 var story := {}                # the tale of the first hour (see Esordio)
 var last_loot: Array = []      # items picked up in the last battle
 var diff := 1                 # 0 Recluta, 1 Condottiero, 2 Leggenda
-const DIFF_FX := [{"ai": -1, "loot": 1.25, "upkeep": 0.8, "lords": 0.85}, {"ai": 0, "loot": 1.0, "upkeep": 1.0, "lords": 1.0}, {"ai": 1, "loot": 0.85, "upkeep": 1.15, "lords": 1.2}]
+## `bands`: how strong the bands that roam are; `back`: how many of the fallen were only wounded or
+## scattered and come back, after a victory and after a defeat (a rout costs weeks, not the campaign);
+## `hit` and `heart`: how well the enemy strikes and how long he stands
+const DIFF_FX := [{"ai": -1, "loot": 1.25, "upkeep": 0.8, "lords": 0.85, "bands": 0.8, "back": [0.45, 0.7], "hit": -0.03, "heart": -5.0},
+	{"ai": 0, "loot": 1.0, "upkeep": 1.0, "lords": 1.0, "bands": 1.0, "back": [0.3, 0.55], "hit": 0.0, "heart": 0.0},
+	{"ai": 1, "loot": 0.85, "upkeep": 1.15, "lords": 1.25, "bands": 1.3, "back": [0.15, 0.35], "hit": 0.035, "heart": 6.0}]
 const SKILLS := ["comando", "tattica", "commercio", "carisma", "forza", "cavalcare"]
 
 func new_game(p_seed: int, opts := {}) -> void:
@@ -499,16 +504,25 @@ func _wilds(li: int, away := 25.0) -> Vector2:
 			return Vector2(x, y)
 	return Vector2.INF
 
+## the brigands grow with the fame of who hunts them: some bands are always easy game, others are not
+func band_size() -> float:
+	var g := 1.0
+	if not parties.is_empty():
+		g = clampf(power(me()) / 620.0, 1.0, 3.4)
+	return maxf(0.8, g * rng.randf_range(0.5, 1.05)) * float(DIFF_FX[diff]["bands"])
+
 func _spawn_bandits(li := -1) -> void:
 	var at := _wilds(li if li >= 0 else home_land())
 	if at == Vector2.INF:
 		return
-	var regs: Array = [{"type": "bandits", "men": rng.randi_range(5, 14), "xp": 0}]
+	var g := band_size()
+	var old := 1 if g > 1.8 else 0
+	var regs: Array = [{"type": "bandits", "men": int(rng.randi_range(5, 14) * g), "xp": old}]
 	if rng.randf() < 0.7:
-		regs.append({"type": "brigands", "men": rng.randi_range(2, 7), "xp": 0})
+		regs.append({"type": "brigands", "men": int(rng.randi_range(2, 7) * g), "xp": old})
 	if rng.randf() < 0.4:
-		regs.append({"type": "bandits", "men": rng.randi_range(5, 10), "xp": 1})
-	var b := _party("bandit", "bandits", "Briganti", at.x, at.y, regs, false, 0)
+		regs.append({"type": "bandits", "men": int(rng.randi_range(5, 10) * g), "xp": 1 + old})
+	var b := _party("bandit", "bandits", "Briganti", at.x, at.y, regs, false, old + (1 if diff == 2 else 0))
 	b["goal"] = "roam"
 
 ## the land the captain is on (while at sea, the one just left)
@@ -599,6 +613,8 @@ func speed(p: Dictionary) -> float:
 			s *= 1.0 + (1.0 / rough - 1.0) * minf(0.6, Eroe.sk(self, "esplorare") / 350.0)
 	else:
 		s *= Cronache.SEASON_FX[Cronache.season(self)][0]
+		if p["goal"] == "flee":
+			s *= 0.78          # who runs away with his spoils on his back can be caught
 	return s
 
 # ---------------------------------------------------------------- time
@@ -635,7 +651,7 @@ func advance(dh: float) -> bool:
 	for p in near:
 		if p["id"] == 0 or p.get("gone", false):
 			continue
-		if at_war("player", p["f"]) and Vector2(p["x"], p["y"]).distance_to(Vector2(m["x"], m["y"])) < 5.0:
+		if at_war("player", p["f"]) and hours >= float(p.get("lost", 0.0)) and Vector2(p["x"], p["y"]).distance_to(Vector2(m["x"], m["y"])) < 5.0:
 			pending = p["id"]
 			encounter.emit(p["id"])
 			return true
@@ -795,6 +811,8 @@ func _think(p: Dictionary, around: Array = []) -> void:
 		var d := pos.distance_to(Vector2(o["x"], o["y"]))
 		if d >= bd or o["id"] == p["id"] or o.get("gone", false) or not at_war(p["f"], o["f"]):
 			continue
+		if int(o["id"]) == 0 and hours < float(p.get("lost", 0.0)):
+			continue          # he has lost your track
 		if d < bd:
 			bd = d
 			best = o
@@ -1210,7 +1228,7 @@ func battle_cfg(pid: int, max_per_side: int) -> Dictionary:
 		elif at_war("player", o["f"]) and not at_war(o["f"], e["f"]) and o["kind"] == "lord":
 			for r in o["regs"]:
 				enemy_regs.append(r)
-	var theirs := {"morale": -Eroe.fx(self, "enemy_morale")}
+	var theirs := {"morale": -Eroe.fx(self, "enemy_morale") + float(DIFF_FX[diff]["heart"]), "hit": float(DIFF_FX[diff]["hit"])}
 	# scouts who know their trade catch the enemy off guard
 	var ambush := false
 	var roll := absi(hash([seed, pid, int(hours)])) % 1000
@@ -1318,11 +1336,17 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 	var lost0: Dictionary = res["lost"][0]
 	var lost1: Dictionary = res["lost"][1]
 	var medic := (0.67 if Cronache.has(self, "medic") else 1.0) * clampf(1.0 - Eroe.fx(self, "heal") - Eroe.sk(self, "medicina") / 1000.0, 0.3, 1.0)
+	medic *= 1.0 - float(DIFF_FX[diff]["back"][0 if res["winner"] == 0 else 1])
 	_battle_practice(e, res)
+	var back := 0
 	for k in lost0:
 		var i := int(k)
 		if i >= 0 and i < m["regs"].size():
-			m["regs"][i]["men"] = maxi(0, int(m["regs"][i]["men"]) - int(int(lost0[k]) * medic))
+			var dead := int(round(int(lost0[k]) * medic))
+			back += int(lost0[k]) - dead
+			m["regs"][i]["men"] = maxi(0, int(m["regs"][i]["men"]) - dead)
+	if back > 0:
+		_note("Fra feriti e sbandati ne tornano %d.", [back])
 	if not e.is_empty():
 		for k in lost1:
 			var i := int(k)
@@ -1434,7 +1458,8 @@ func apply_battle(pid: int, res: Dictionary) -> String:
 			m["tx"] = q.x
 			m["ty"] = q.y
 			if not e.is_empty():
-				e["wait"] = 0.0
+				e["lost"] = hours + 30.0
+				e["goal"] = "patrol"
 				var away := _land_near(e["x"], e["y"], 25.0)
 				e["tx"] = away.x
 				e["ty"] = away.y
@@ -1491,10 +1516,21 @@ func flee(pid: int) -> String:
 		q = Vector2(m["x"], m["y"]) + away
 		if not passable(q.x, q.y):
 			q = _land_near(m["x"], m["y"], 18.0)
-		e["wait"] = 0.0
+		# he who is left behind loses your track for a day: one escape is one escape, not the first of ten
+		_shake_off(24.0)
+		e["goal"] = "patrol"
+		e["tx"] = e["x"]
+		e["ty"] = e["y"]
 	m["x"] = q.x; m["y"] = q.y; m["tx"] = q.x; m["ty"] = q.y
 	hours += 2.0
 	return "La compagnia ripiega, perdendo qualche uomo."
+
+## whoever is on your heels loses you for some hours
+func _shake_off(h: float) -> void:
+	var m := me()
+	for p in parties:
+		if int(p["id"]) != 0 and at_war("player", p["f"]) and Vector2(p["x"], p["y"]).distance_to(Vector2(m["x"], m["y"])) < 60.0:
+			p["lost"] = hours + h
 
 func autoresolve(pid: int) -> Dictionary:
 	var sim := BattleSim.new()

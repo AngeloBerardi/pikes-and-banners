@@ -903,6 +903,9 @@ func _tell_level() -> void:
 func _process(delta: float) -> void:
 	if modal == null:
 		_tell_level()
+		if view == null and is_instance_valid(_loud):
+			_loud.queue_free()
+			_loud = null
 	if c.alarm >= 0 and modal == null:
 		var at := c.alarm
 		c.alarm = -1
@@ -1621,13 +1624,16 @@ func _hud_update(delta: float) -> void:
 	names.queue_redraw()
 	hud_ui.refresh(delta)
 
+var _loud: Control = null       # the notice said again over a menu
+
 func _toast(t: String) -> void:
 	if hud_ui:
 		hud_ui.notify(t)
 	if modal == null and view == null:
 		return
-	# a menu hides the notices of the map: say it again on top
+	# a menu hides the notices of the map: say it again on top (until the menu closes)
 	var p := PanelContainer.new()
+	_loud = p
 	p.add_theme_stylebox_override("panel", Ornate.card("active", 10))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var l := UI.label(t, 16, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
@@ -3104,8 +3110,9 @@ func _notables_page(v: VBoxContainer, home: String, back: Callable) -> void:
 			var kk: int = k
 			var slot: Dictionary = n["slots"][k]
 			var b := Button.new()
-			b.custom_minimum_size = Vector2(110, 64)
-			b.add_theme_font_size_override("font_size", 14)
+			b.custom_minimum_size = Vector2(92, 64)
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			b.add_theme_font_size_override("font_size", 13)
 			if slot.is_empty():
 				b.text = "—"
 				b.disabled = true

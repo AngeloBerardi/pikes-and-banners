@@ -88,13 +88,15 @@ static func _people_the_roads(c: Campaign, want: int) -> void:
 		if p == Vector2.INF:
 			return
 		var few := c.day() < 6
-		var b := c._party("bandit", "bandits", "Briganti", p.x, p.y, [{"type": "bandits", "men": c.rng.randi_range(6, 9) if few else c.rng.randi_range(9, 15), "xp": 0},
-			{"type": "brigands", "men": c.rng.randi_range(3, 5) if few else c.rng.randi_range(4, 8), "xp": 0}], false, 0)
+		var g := 1.0 if few else c.band_size()
+		var b := c._party("bandit", "bandits", "Briganti", p.x, p.y, [{"type": "bandits", "men": c.rng.randi_range(6, 9) if few else int(c.rng.randi_range(9, 15) * g), "xp": 1 if g > 1.8 else 0},
+			{"type": "brigands", "men": c.rng.randi_range(3, 5) if few else int(c.rng.randi_range(4, 8) * g), "xp": 0}], false, 1 if c.diff == 2 and not few else 0)
 		b["goal"] = "roam"
 
 static func new_day(c: Campaign) -> void:
-	if not c.story.is_empty() and c.day() <= 30 and c.voyage.is_empty():
-		_people_the_roads(c, 2)
+	# there is always somebody to look for within a day's march: the roads are never empty
+	if not c.story.is_empty() and c.voyage.is_empty():
+		_people_the_roads(c, 2 if c.day() <= 30 else 1)
 
 ## the words of a scene, with the names of this campaign: {title, who, text, say, args}
 static func scene(c: Campaign, id: String) -> Dictionary:

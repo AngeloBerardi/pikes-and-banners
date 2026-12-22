@@ -55,6 +55,8 @@ func _ready() -> void:
 			add_child(load("res://scripts/tools/fingers.gd").new())
 		if a == "--playtest" or a.begins_with("--playtest="):
 			add_child(load("res://scripts/tools/playtest.gd").new())
+		if a.begins_with("--soak="):
+			add_child(load("res://scripts/tools/soak.gd").new())
 		if a.begins_with("--action="):
 			var lx: Node = load("res://scripts/tools/look_action.gd").new()
 			lx.out = a.substr(9)

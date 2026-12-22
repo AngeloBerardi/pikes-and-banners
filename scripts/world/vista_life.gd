@@ -110,7 +110,9 @@ func join(kinds: Array) -> void:
 	for kind in kinds:
 		var q := _joined % 12
 		_joined += 1
-		var spot := tents + Vector2(-3.4 + (q % 6) * 1.25, 4.6 + (q / 6) * 1.3)
+		var spot := tents + Vector2(-3.6 + (q % 6) * 1.25, 4.4 - (q / 6) * 1.3)
+		while vista.height(spot.x, spot.y) < 0.55 and spot.y > tents.y:
+			spot.y -= 0.4          # not in the river
 		_one(kind, 1, {"mode": "path", "path": [Vector2(2.6, 9.5), Vector2(3.4, 12.6), Vector2(0.6, 14.4), spot], "at": 0, "p": Vector2(2.6, 9.5), "v": 4.0, "wait": k * 0.28, "yaw": 2.7})
 		k += 1
 
