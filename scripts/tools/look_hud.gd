@@ -57,11 +57,14 @@ func _run() -> void:
 	if not OS.get_cmdline_user_args().has("--only=siege"):
 		b = await _open(field)
 		await _shot("1_schieramento")
+		b.quick.open("plans")
+		await _shot("1a_schieramenti")
 		b._on_card(b._mine()[1])
 		await _shot("1b_scelto")
 		for y in [150, 170, 190, 210, 230]:
 			print("riga ", y, " a schermo ", PixelArt.to_screen(b.svc, b.cam.unproject_position(b.view.world(120, y))))
 		b.sim.start()
+		b.quick.cat = "move"
 		await _until(b, 40)
 		b._on_card(-1)
 		var c: Regiment = b.sim.regs[b.sel[0]]
@@ -69,8 +72,20 @@ func _run() -> void:
 		b.dist = 70.0
 		await _shot("2_abilita")
 		if OS.get_cmdline_user_args().has("--only=field"):
+			b.sel.clear()
+			await _shot("2_nessuno")
+			b.sel = [b._mine()[2]]
+			await _shot("2a_uno")
+			b._on_card(-1)
+			for id in ["forms", "front", "moves"]:
+				b.quick.open(id)
+				await _shot("2b_" + id)
+			b.menu.visible = true
+			await _shot("2c_menu")
+			b.menu.visible = false
+			b.quick.open("move")
 			b.moment.show_moment("Fianco preso!", "Gli Spadaccini colpiscono di lato", UI.BRASS, "swords")
-			await _shot("2b_momento")
+			await _shot("2e_momento")
 			get_tree().quit()
 			return
 		for id in b.sel:

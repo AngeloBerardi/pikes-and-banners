@@ -43,9 +43,9 @@ var top_time: Label
 var top_msg: Label
 var balance: Control
 var start_btn: Button
-var fan: Control
-var fan_open := false
-var cap_btn: Control
+var cap_btn: Control             # the captain: the last card of the row, or, in the saddle, the way back
+var cap_card: Control
+var cap_back: Control
 var joy: Control
 var joy_center := Vector2.ZERO
 var joy_vec := Vector2.ZERO
@@ -83,9 +83,9 @@ var held_tag := -1              # touch: a banner held down shows its card
 var info: RegInfo
 var quick: QuickBar
 var deploy_panel: DeployPanel
-var deploy_btn: Button
 var undo_btn: Button
-var eye_btn: Button
+var menu: Control               # overview, how to play, leave
+var foe_open := false
 var slow_t := 0.0               # real seconds of slow time left after an order was started
 var flying := false             # the camera is gliding to goal_pivot / goal_dist
 var goal_pivot := Vector3.ZERO
@@ -94,10 +94,9 @@ var ov_on := false
 var ov_back := {}
 var help_card: Control
 var long_ready := false         # touch: the press has lasted long enough to draw a line
-var many := false               # touch: every tap adds a platoon to the choice (the "more" card)
 var carrying := false           # a card pulled out of the strip, onto the field
 var cards_scroll: ScrollContainer
-var group_chips: Array = []
+var tray: PanelContainer         # the cards, at the bottom: who
 var moment: MomentBanner
 var hurt := {}                  # reg id -> [men a moment ago, real time of the last loss]: the banner flashes
 var drama_t := 0.0              # real seconds of slow motion left after a great moment
@@ -264,9 +263,10 @@ func _key(ev: InputEventKey) -> void:
 	elif k == KEY_ESCAPE:
 		if help_card != null:
 			_toggle_help()
-		elif quick.forms.visible or fan.visible:
-			quick.close_forms()
-			fan.visible = false
+		elif menu.visible:
+			menu.visible = false
+		elif quick.visible and quick.cat != "":
+			quick.open(quick.cat)
 		elif not sel.is_empty():
 			sel.clear()
 		else:
@@ -306,7 +306,7 @@ func _key(ev: InputEventKey) -> void:
 		match k:
 			KEY_COMMA: _d_turn(-1)
 			KEY_PERIOD: _d_turn(1)
-			KEY_F: quick.toggle_forms()
+			KEY_F: quick.open("forms")
 	elif sim.phase == "battle" and not sim.direct and not sel.is_empty():
 		match k:
 			KEY_R:
@@ -325,7 +325,7 @@ func _key(ev: InputEventKey) -> void:
 			KEY_X:
 				_o_retreat()
 			KEY_F:
-				quick.toggle_forms()
+				quick.open("forms")
 
 ## T: the four painted hours of the day, in turn
 const HOURS := [[13.0, "Mezzogiorno"], [16.5, "Pomeriggio"], [18.4, "Ora d'oro"], [19.7, "Tramonto"]]
@@ -571,14 +571,11 @@ func _build_hud() -> void:
 	top.add_child(top_msg)
 	undo_btn = UI.icon_button("back", _undo, 52, L.t("Annulla l'ultimo ordine"))
 	top.add_child(undo_btn)
-	eye_btn = UI.icon_button("eye", _toggle_overview, 52, L.t("Vista d'insieme"))
-	top.add_child(eye_btn)
 	pause_btn = UI.icon_button("pause", _toggle_pause, 52, L.t("Pausa"))
 	top.add_child(pause_btn)
 	speed_btn = UI.button("x1", _cycle_speed, 76, 52)
 	top.add_child(speed_btn)
-	top.add_child(UI.icon_button("scroll", _toggle_help, 52, L.t("Comandi")))
-	top.add_child(UI.icon_button("x", _ask_quit, 52))
+	top.add_child(UI.icon_button("gear", func(): menu.visible = not menu.visible, 52, L.t("Menu")))
 	# toast
 	toast = UI.label("", 24, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
 	toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -594,107 +591,127 @@ func _build_hud() -> void:
 	moment.offset_left = -270; moment.offset_right = 270
 	moment.offset_top = 68; moment.offset_bottom = 122
 	hud.add_child(moment)
-	# bottom: ONE strip of cards: all, the arms (foot, shooters, horse), "more than one", then each platoon
-	var scroll := ScrollContainer.new()
-	scroll.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	scroll.offset_left = 10; scroll.offset_right = -112
-	scroll.offset_top = -100; scroll.offset_bottom = -4
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	hud.add_child(scroll)
-	cards_scroll = scroll
-	cards_box = UI.hbox(6)
-	scroll.add_child(cards_box)
-	_add_card(-1)
-	var kinds := {}
-	for id in _mine():
-		kinds[sim.regs[id].kind()] = true
-	for g in RegCard.KINDS:
-		if kinds.size() > 1 and kinds.has(RegCard.KINDS[g]):
-			_add_card(g)
-	if _mine().size() > 1:
-		_add_card(RegCard.MORE)
-	for r in sim.regs:
-		if r.side == 0 and not r.captain and not r.ally:
-			_add_card(r.id)
-	# the captain, bottom right
-	cap_btn = _medallion("captain", L.t("Capitano"), func(): _set_direct(not sim.direct))
-	cap_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	cap_btn.offset_left = -104; cap_btn.offset_top = -100; cap_btn.offset_right = -8; cap_btn.offset_bottom = -4
-	hud.add_child(cap_btn)
-	if sim.captain_reg[0] < 0:
-		cap_btn.visible = false
-	if not view.hero_look.is_empty():
-		# his own face on the button that puts you in his saddle
-		cap_btn.get_child(0).visible = false
-		var face := Portraits.round_of(Portraits.captain(view.hero_look, 128), 62)
-		face.position = Vector2(17, 4)
-		face.size = Vector2(62, 62)
-		cap_btn.add_child(face)
-	_build_fan()
-	_build_direct()
-	# ONE bar of orders over the cards, then the arms of the chosen platoons
+	# who: the cards at the bottom. What: the orders on the left (QuickBar)
+	tray = PanelContainer.new()
+	tray.add_theme_stylebox_override("panel", UI.sb(Color(0.06, 0.05, 0.045, 0.88), UI.BRASS_D, 2, 6, 6))
+	tray.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	hud.add_child(tray)
 	quick = QuickBar.new()
 	quick.setup(self)
-	quick.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	quick.offset_left = 10; quick.offset_right = -10
-	quick.offset_top = -176; quick.offset_bottom = -112
-	quick.visible = false
 	hud.add_child(quick)
-	hud.add_child(quick.forms)
 	cmd_bar = CommandBar.new()
 	cmd_bar.setup(self)
-	cmd_bar.visible = false
-	quick.add_child(cmd_bar)
+	var moves := UI.vbox(6)
+	quick.moves_box.get_parent().add_child(moves)
+	moves.add_child(cmd_bar)
+	quick.moves_box.reparent(moves)
+	quick.moves_box.visible = true
+	quick.pages["moves"] = moves
+	deploy_panel = DeployPanel.new()
+	deploy_panel.setup(self)
+	moves.get_parent().add_child(deploy_panel)
+	quick.pages["plans"] = deploy_panel
+	start_btn = UI.primary(L.t("Alla battaglia!"), _start, 250, 60)
+	start_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	start_btn.offset_left = -262; start_btn.offset_right = -12
+	start_btn.offset_top = -184; start_btn.offset_bottom = -124
+	hud.add_child(start_btn)
+	_build_cards()
+	_build_minimap()
+	_build_direct()
 	_build_foe()
 	info = RegInfo.new()
 	info.sim = sim
-	info.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	info.offset_left = 12; info.offset_right = 324; info.offset_top = -40; info.offset_bottom = 196
+	info.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	info.offset_left = -324; info.offset_right = -12; info.offset_top = -40; info.offset_bottom = 196
 	hud.add_child(info)
-	deploy_panel = DeployPanel.new()
-	deploy_panel.setup(self)
-	deploy_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	deploy_panel.offset_left = -440; deploy_panel.offset_right = 440
-	deploy_panel.offset_top = -340; deploy_panel.offset_bottom = -188
-	hud.add_child(deploy_panel)
-	deploy_btn = UI.button(L.t("Schieramenti"), func():
-		deploy_panel.visible = not deploy_panel.visible
-		deploy_panel._sync(), 0, 60)
-	deploy_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	deploy_btn.offset_left = -472; deploy_btn.offset_right = -266
-	deploy_btn.offset_top = -172; deploy_btn.offset_bottom = -112
-	hud.add_child(deploy_btn)
-	# deploy button
-	start_btn = UI.primary(L.t("Alla battaglia!"), _start)
-	start_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	start_btn.offset_left = -258; start_btn.offset_right = -8
-	start_btn.offset_top = -172; start_btn.offset_bottom = -112
-	hud.add_child(start_btn)
-	_build_groups()
+	_build_menu()
 
-## three groups of platoons to call back with a tap (held down: the chosen platoons are saved there)
-func _build_groups() -> void:
-	if _mine().size() < 3:
-		return
-	var row := UI.hbox(6)
-	row.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	row.offset_left = -204; row.offset_right = -14
-	row.offset_top = minimap.offset_bottom + 8; row.offset_bottom = minimap.offset_bottom + 54
-	hud.add_child(row)
-	for g in [1, 2, 3]:
-		var chip := UI.pill(["I", "II", "III"][g - 1], func(): pass, false, 0, 46)
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.tooltip_text = L.t("Tocca: richiama il gruppo. Tieni premuto: salva i reparti scelti")
-		var since := {"t": 0}
-		chip.button_down.connect(func(): since["t"] = Time.get_ticks_msec())
-		chip.button_up.connect(func():
-			if Time.get_ticks_msec() - int(since["t"]) > 400 and not sel.is_empty():
-				_save_group(g)
-			else:
-				_call_group(g))
-		row.add_child(chip)
-		group_chips.append(chip)
+## the cards, by arm: foot, shooters, horse, engines, each arm in its own frame; where an arm has more
+## than one platoon, the frame opens with the key that takes them all. The captain closes the row
+func _build_cards() -> void:
+	cards_scroll = ScrollContainer.new()
+	cards_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cards_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	cards_scroll.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	tray.add_child(cards_scroll)
+	cards_box = UI.hbox(6)
+	cards_scroll.add_child(cards_box)
+	var arms := {-2: [], -3: [], -4: [], 0: []}
+	for r in sim.regs:
+		if r.side == 0 and not r.captain and not r.ally:
+			var arm := 0
+			if r.machine == "":
+				for g in RegCard.KINDS:
+					if RegCard.KINDS[g] == r.kind():
+						arm = g
+			arms[arm].append(r.id)
+	var n := _mine().size()
+	if n > 1:
+		_add_card(-1, cards_box)
+	for g in arms:
+		var ids: Array = arms[g]
+		if ids.is_empty():
+			continue
+		var frame := PanelContainer.new()
+		frame.add_theme_stylebox_override("panel", UI.sb(Color(0, 0, 0, 0.45), Color(UI.BRASS_D, 0.7), 1, 5, 4))
+		frame.mouse_filter = Control.MOUSE_FILTER_PASS
+		cards_box.add_child(frame)
+		var row := UI.hbox(4)
+		frame.add_child(row)
+		if ids.size() > 1 and ids.size() < n and g != 0:
+			_add_card(g, row)
+		for id in ids:
+			_add_card(id, row)
+	cap_card = _medallion("captain", L.t("Capitano"), func(): _set_direct(true))
+	cap_card.custom_minimum_size = Vector2(84, 96)
+	cap_back = _medallion("back", L.t("Al comando"), func(): _set_direct(false))
+	cap_back.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	cap_back.offset_left = -104; cap_back.offset_top = -100; cap_back.offset_right = -8; cap_back.offset_bottom = -4
+	cap_back.visible = false
+	cards_box.add_child(cap_card)
+	hud.add_child(cap_back)
+	cap_btn = cap_card
+	cap_card.visible = sim.captain_reg[0] >= 0
+	if not view.hero_look.is_empty():
+		# his own face on the button that puts you in his saddle
+		cap_card.get_child(0).visible = false
+		var face := Portraits.round_of(Portraits.captain(view.hero_look, 128), 58)
+		face.position = Vector2(13, 6)
+		face.size = Vector2(58, 58)
+		cap_card.add_child(face)
+	_fit_cards()
+	get_viewport().size_changed.connect(_fit_cards)
+
+## many platoons: the cards narrow until all of them fit; only past that does the row scroll
+func _fit_cards() -> void:
+	var room := get_viewport_rect().size.x - 40.0
+	var w := 76.0
+	while true:
+		for c in cards:
+			c.custom_minimum_size.x = w if c.reg_id >= 0 else minf(w, 62.0)
+		if cards_box.get_combined_minimum_size().x <= room or w <= 50.0:
+			break
+		w -= 2.0
+	cards_scroll.custom_minimum_size = Vector2(minf(room, cards_box.get_combined_minimum_size().x), 96)
+	var m := tray.get_combined_minimum_size()
+	tray.offset_left = -m.x * 0.5; tray.offset_right = m.x * 0.5
+	tray.offset_top = -4.0 - m.y; tray.offset_bottom = -4.0
+
+## what is not needed to fight, behind one key
+func _build_menu() -> void:
+	menu = UI.card(10, Color(0.06, 0.05, 0.045, 0.96))
+	menu.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	menu.offset_left = -290; menu.offset_right = -12; menu.offset_top = 70; menu.offset_bottom = 70
+	menu.visible = false
+	hud.add_child(menu)
+	var v := UI.vbox(8)
+	menu.add_child(v)
+	for it in [["Vista d'insieme", _toggle_overview], ["Comandi di battaglia", _toggle_help], ["Lascia la battaglia", _ask_quit]]:
+		var cb: Callable = it[1]
+		v.add_child(UI.button(L.t(it[0]), func():
+			menu.visible = false
+			cb.call(), 250, 54))
 
 func _save_group(g: int) -> void:
 	if sel.is_empty():
@@ -735,30 +752,9 @@ func _medallion(glyph: String, tip: String, cb: Callable) -> Control:
 	m.add_child(l)
 	return m
 
-const ORDER_CATS := [["muovi", "Muovi"], ["fronte", "Fronte"], ["schiera", "Schiera"], ["tiro", "Tiro"]]
-var order_cat := "muovi"
-var order_grid: HFlowContainer
 var minimap: Control
 
-func _build_fan() -> void:
-	fan = UI.card(10, Color(0.06, 0.05, 0.045, 0.92))
-	fan.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	fan.offset_left = 10; fan.offset_top = -434; fan.offset_right = 596; fan.offset_bottom = -184
-	fan.visible = false
-	hud.add_child(fan)
-	var v := UI.vbox(8)
-	fan.add_child(v)
-	var cats := UI.hbox(6)
-	cats.name = "cats"
-	v.add_child(cats)
-	order_grid = HFlowContainer.new()
-	order_grid.add_theme_constant_override("h_separation", 6)
-	order_grid.add_theme_constant_override("v_separation", 6)
-	v.add_child(order_grid)
-	var hint := UI.label("", 14, UI.MUTED)
-	hint.name = "hint"
-	v.add_child(hint)
-	_fill_orders()
+func _build_minimap() -> void:
 	# the whole field at a glance, top right
 	minimap = Control.new()
 	minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -781,40 +777,6 @@ func _build_fan() -> void:
 			pivot.z = pos.y / minimap.size.y * sim.H
 			minimap.accept_event())
 	hud.add_child(minimap)
-
-func _fill_orders() -> void:
-	var cats: HBoxContainer = fan.get_child(0).get_node("cats")
-	for ch in cats.get_children():
-		ch.queue_free()
-	for ct in ORDER_CATS:
-		var key: String = ct[0]
-		cats.add_child(UI.pill(L.t(ct[1]), func():
-			order_cat = key
-			_fill_orders(), key == order_cat, 0, 42))
-	for ch in order_grid.get_children():
-		ch.queue_free()
-	var items: Array = []
-	match order_cat:
-		"muovi":
-			items = [["charge", "Carica", _o_charge], ["up", "Avanza", _o_step.bind(22.0)], ["retreat", "Arretra", _o_step.bind(-18.0)],
-				["hold", "Tieni", _o_hold], ["captain", "Seguimi", _o_follow], ["run", "Corsa", _o_run], ["x", "Ritirata", _o_retreat]]
-		"fronte":
-			items = [["target", "Verso il nemico", _o_face_enemy], ["face", "Gira a sinistra", _o_turn.bind(-PI / 4.0)],
-				["face", "Gira a destra", _o_turn.bind(PI / 4.0)], ["face", "Dietro front", _o_turn.bind(PI)]]
-		"schiera":
-			items = [["line", "Linea", _form.bind("linea")], ["tight", "Serrata", _form.bind("serrata")], ["loose", "Sparsa", _form.bind("sparsa")],
-				["ring", "Cerchio", _form.bind("cerchio")], ["square", "Quadrato", _form.bind("quadrato")], ["wedge", "Cuneo", _form.bind("cuneo")],
-				["column", "Colonna", _form.bind("colonna")], ["wide", "Allarga", _o_width.bind(1)], ["narrow", "Stringi", _o_width.bind(-1)]]
-		"tiro":
-			items = [["fire", "A volontà", _o_fire_mode.bind(true)], ["hold", "A comando", _o_fire_mode.bind(false)],
-				["ai", "Affida al campo", _o_ai.bind(true)], ["captain", "Riprendi", _o_ai.bind(false)]]
-	for it in items:
-		var cb: Callable = it[2]
-		order_grid.add_child(UI.tile(it[0], L.t(it[1]), func():
-			cb.call()
-			Sfx.play("order"), 84, 74))
-	var hint: Label = fan.get_child(0).get_node("hint")
-	hint.text = L.t("Gli ordini valgono per i reparti scelti nelle carte (o per tutti, se non ne scegli nessuno).")
 
 ## the platoons an order goes to: the selection, or all of yours
 func _targets(include_ai := false) -> Array:
@@ -938,11 +900,16 @@ func _build_foe() -> void:
 		return
 	foe_box = UI.card(8, Color(0.06, 0.05, 0.045, 0.85))
 	foe_box.position = Vector2(12, 68)
-	foe_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	foe_box.mouse_filter = Control.MOUSE_FILTER_STOP
+	foe_box.gui_input.connect(func(e: InputEvent):
+		if e is InputEventScreenTouch and e.pressed:
+			foe_open = not foe_open
+		foe_box.accept_event())
 	var v := UI.vbox(2)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	foe_box.add_child(v)
 	var h := UI.hbox(8)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(UI.engraved("helm", 22))
 	var doc: Dictionary = AiGeneral.DOCTRINES[g.doctrine]
 	h.add_child(UI.label(L.t(doc["name"]) + "  ·  " + L.t(AiGeneral.SKILLS[g.level]), 17))
@@ -988,18 +955,18 @@ func _build_foe() -> void:
 	for l in foe_extra:
 		l.custom_minimum_size = Vector2(300, 0)
 		v.add_child(l)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(foe_box)
 
-func _add_card(id: int) -> void:
+func _add_card(id: int, where: Control) -> void:
 	var c := RegCard.new()
 	c.sim = sim
 	c.reg_id = id
 	c.tapped.connect(_on_card)
 	c.carried.connect(_on_carry)
-	c.scrolled.connect(func(dx): cards_scroll.scroll_horizontal -= int(dx))
-	if id < 0:
-		c.custom_minimum_size.x = 68
-	cards_box.add_child(c)
+	c.added.connect(func(x): _on_card(x, true))
+	c.brushed.connect(_on_brush)
+	where.add_child(c)
 	cards.append(c)
 
 func _draw_balance() -> void:
@@ -1260,28 +1227,26 @@ func _hud_update(delta: float) -> void:
 		top_msg.text = L.t("La piazza sta cadendo: %d%%") % mini(100, sim.keep_t * 100 / 250)
 	elif sim.direct:
 		top_msg.text = L.t("Al comando del capitano")
+	elif not cmd_bar._throwers().is_empty() and sim.siege and sim.def_side == 1:
+		top_msg.text = L.t("Tocca le mura o un nemico per bersagliarlo")
+	elif sel.is_empty() and undo_stack.is_empty() and sim.winner < 0:
+		top_msg.text = L.t("Scegli un reparto, poi indica dove mandarlo")
 	else:
 		top_msg.text = ""
 	cmd_bar.refresh()
 	if foe_box:
-		if foe_desc.visible != (sim.phase == "deploy"):
-			foe_desc.visible = sim.phase == "deploy"
-			for l in foe_extra:
-				l.visible = sim.phase == "deploy"
+		# who he is and what to do about it; a tap opens the rest. In battle he is out of the way
+		foe_box.visible = sim.phase == "deploy"
+		if foe_box.visible and foe_desc.visible != foe_open:
+			foe_desc.visible = foe_open
+			foe_extra[0].visible = foe_open
 			foe_box.reset_size()
 	start_btn.visible = sim.phase == "deploy"
-	deploy_btn.visible = sim.phase == "deploy"
-	if sim.phase != "deploy":
-		deploy_panel.visible = false
 	quick.refresh()
-	undo_btn.disabled = undo_stack.is_empty()
-	undo_btn.modulate.a = 0.4 if undo_stack.is_empty() else 1.0
+	undo_btn.visible = not undo_stack.is_empty() and not sim.direct
 	for c in cards:
-		c.selected = (c.reg_id >= 0 and sel.has(c.reg_id)) or (c.reg_id == -1 and sel.size() > 1 and sel.size() == _mine().size()) or (c.reg_id == RegCard.MORE and many) \
+		c.selected = (c.reg_id >= 0 and sel.has(c.reg_id)) or (c.reg_id == -1 and sel.size() > 1 and sel.size() == _mine().size()) \
 			or (RegCard.KINDS.has(c.reg_id) and not sel.is_empty() and _same(sel, _of_kind(RegCard.KINDS[c.reg_id])))
-	for i in group_chips.size():
-		group_chips[i].visible = not sim.direct
-		group_chips[i].modulate.a = 1.0 if groups.has(i + 1) else 0.55
 	if toast_t > 0.0:
 		toast_t -= delta
 		toast.modulate.a = clampf(toast_t, 0.0, 1.0)
@@ -1290,7 +1255,7 @@ func _hud_update(delta: float) -> void:
 	if direct_box.visible:
 		joy.queue_redraw()
 	if sim.captain_reg[0] >= 0 and sim.captain_dead[0]:
-		cap_btn.modulate = Color(0.5, 0.5, 0.5)
+		cap_card.modulate = Color(0.5, 0.5, 0.5)
 
 func _toast(t: String) -> void:
 	Settings.crumb("avviso: " + t)
@@ -1308,6 +1273,7 @@ func _mine() -> Array:
 func _start() -> void:
 	Settings.crumb("ordine di battaglia: si parte")
 	sim.start()
+	quick.cat = "move"
 	sel.clear()
 	swap_mode = false
 	undo_stack.clear()
@@ -1348,9 +1314,7 @@ func slow_orders_now() -> void:
 		slow_t = 3.0
 
 func _toggle_fan() -> void:
-	fan.visible = not fan.visible
-	if fan.visible:
-		slow_orders_now()
+	quick.open("move")
 
 func _o_charge() -> void:
 	_remember(_targets())
@@ -1413,12 +1377,7 @@ func _of_kind(kd: String) -> Array:
 func _same(a: Array, b: Array) -> bool:
 	return a.size() == b.size() and a.all(func(x): return b.has(x))
 
-func _on_card(id: int) -> void:
-	if id == RegCard.MORE:
-		many = not many
-		Sfx.play("click")
-		_toast(L.t("Ogni tocco aggiunge un reparto alla scelta") if many else L.t("Un reparto alla volta"))
-		return
+func _on_card(id: int, add := false) -> void:
 	if sim.phase == "battle":
 		slow_orders_now()
 	if id < 0:
@@ -1427,7 +1386,7 @@ func _on_card(id: int) -> void:
 		var those: Array = _mine() if id == -1 else _of_kind(RegCard.KINDS[id])
 		if _same(sel, those):
 			sel = []
-		elif many and id != -1:
+		elif add or _adding():
 			for x in those:
 				if not sel.has(x):
 					sel.append(x)
@@ -1435,9 +1394,30 @@ func _on_card(id: int) -> void:
 			sel = those
 		return
 	if sim.regs[id].is_active():
-		_select_own(id, many or _adding())
+		_select_own(id, add or _adding())
 		if sim.phase == "battle":
 			_show_sel()
+
+## a finger that runs along the cards takes all the platoons it passes over
+func _on_brush(from: int, at: Vector2, dx: float, first: bool) -> void:
+	if cards_box.size.x > cards_scroll.size.x + 1.0:
+		cards_scroll.scroll_horizontal -= int(dx)     # more platoons than room: the row scrolls
+		return
+	if swap_mode:
+		return
+	if first:
+		sel = []
+		slow_orders_now()
+		_brush(from)
+	for c in cards:
+		var rc: Rect2 = c.get_global_rect()
+		if at.x >= rc.position.x and at.x <= rc.end.x:
+			_brush(c.reg_id)
+
+func _brush(id: int) -> void:
+	if id >= 0 and not sel.has(id) and sim.regs[id].is_active():
+		sel.append(id)
+		Sfx.play("click")
 
 ## Shift or Ctrl held: add to the choice
 func _adding() -> bool:
@@ -1473,7 +1453,7 @@ func _on_carry(id: int, at: Vector2, phase: int) -> void:
 	if not carrying:
 		return
 	drag_mode = "carry"
-	var out := at.y < hud.size.y - 106.0
+	var out := at.y < tray.global_position.y
 	if phase < 2:
 		if out:
 			_preview(at)
@@ -1493,8 +1473,10 @@ func _set_direct(on: bool) -> void:
 	if not on:
 		sim.direct_block(false)
 	direct_box.visible = on
-	cards_scroll.visible = not on
-	fan.visible = false
+	cap_back.visible = on
+	tray.visible = not on
+	cap_btn = cap_back if on else cap_card
+	quick.refresh()
 	if not on:
 		dist = 100.0
 		joy_vec = Vector2.ZERO
@@ -1571,6 +1553,8 @@ func _pc() -> bool:
 ## with the mouse the left button is the finger (the engine sends it as a touch); the right button
 ## orders, the middle one moves the view
 func _on_field_input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch and e.pressed:
+		menu.visible = false
 	Settings.stage("tocco sul campo")
 	var pc := _pc()
 	if e is InputEventMouseButton:
@@ -1764,7 +1748,7 @@ func _tap(screen: Vector2) -> void:
 		if sim.regs[on].ally:
 			_toast(L.t("Alleati: li guida il loro signore."))
 		else:
-			_select_own(on, many or _adding())
+			_select_own(on, _adding())
 		return
 	if _pc():
 		# the left button only chooses: empty ground lets go of the choice, orders are the right button
@@ -1968,11 +1952,11 @@ const HELP_PC := ["Clic sinistro: sceglie un reparto (Maiusc per aggiungere, due
 	"Ctrl+1...9 salva un gruppo, 1...9 lo richiama. Ctrl+Z: annulla l'ultimo ordine. Ctrl+A: tutti",
 	"T: ora del giorno (mezzogiorno, pomeriggio, ora d'oro, tramonto). P: finitura dipinta"]
 const HELP_TOUCH := ["Tocca uno stendardo o una carta per scegliere un reparto; due tocchi: tutti quelli dello stesso tipo",
-	"Schieramento: trascina un reparto, o la sua carta, dove lo vuoi. La barra lo gira, lo allarga e lo stringe",
+	"Schieramento: trascina un reparto, o la sua carta, dove lo vuoi. Il menu a sinistra lo gira e ne cambia la formazione",
 	"Con un reparto scelto, trascina sul vuoto: disegni la linea di battaglia",
 	"Tocca il terreno: i reparti scelti marciano. Tocca un nemico: lo attaccano",
 	"Due dita spostano, avvicinano e ruotano la visuale; con nessun reparto scelto basta un dito",
-	"La carta Più reparti: ogni tocco aggiunge un reparto. I tasti I, II e III salvano e richiamano tre gruppi",
+	"Passa il dito lungo le carte: scegli tutti i reparti che tocchi. Tieni premuta una carta: la aggiungi agli altri",
 	"Tieni premuto uno stendardo: scheda del reparto. La freccia in alto annulla l'ultimo ordine"]
 
 func _toggle_help() -> void:
