@@ -345,6 +345,7 @@ func _initialize() -> void:
 	_seas()
 	_large_world()
 	_presets()
+	_placing()
 	_tongues()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
@@ -352,6 +353,30 @@ func _initialize() -> void:
 
 
 ## ready-made lines of battle: everybody has a place inside the zone, and the lines differ
+## deployment: anywhere on your side, facing kept, formation and width seen at once, nobody out of the field
+func _placing() -> void:
+	var sim := BattleSim.new()
+	sim.setup({"seed": 5, "max_per_side": 300, "armies": [army([["swords", 40], ["archers", 30]], true, 1), army([["spears", 60]], false, 1)]})
+	var r: Regiment = sim.regs.filter(func(x): return x.side == 0 and not x.captain)[0]
+	var f := Vector2(0.6, -0.8)
+	sim.deploy_move(r.id, Vector2(60, 200), f)
+	check(r.pos.is_equal_approx(Vector2(60, 200)) and r.face.is_equal_approx(f), "deploy: a platoon stands where it is put, turned as asked")
+	var i0: int = r.members[r.members.size() - 1]
+	var at := Vector2(sim.sx[i0], sim.sy[i0])
+	sim.order_form(r.id, "colonna")
+	check(Vector2(sim.sx[i0], sim.sy[i0]).distance_to(at) > 1.0, "deploy: a new formation is seen at once")
+	sim.order_width(r.id, 12)
+	check(r.form == "linea" and r.width == 12, "deploy: widening goes back to a line")
+	for corner in [Vector2(-50, -50), Vector2(400, 400), Vector2(-50, 400), Vector2(400, -50)]:
+		for turn in [Vector2(0, -1), Vector2(1, 0), Vector2(0, 1), f]:
+			sim.deploy_move(r.id, corner, turn)
+			var z := sim.deploy_zone(0).grow(2.5)
+			var inside := true
+			for i in r.members:
+				inside = inside and z.has_point(Vector2(sim.sx[i], sim.sy[i]))
+			check(inside, "deploy: dropped outside, the whole platoon stays in the zone")
+	check(sim.deploy_zone(0).size.y >= 85.0 and sim.deploy_zone(0).position.y - sim.deploy_zone(1).end.y >= 50.0, "deploy: deep zones, with ground between them")
+
 func _presets() -> void:
 	var sim := BattleSim.new()
 	sim.setup({"seed": 5, "max_per_side": 300, "armies": [army([["swords", 40], ["spears", 40], ["militia", 30], ["archers", 30], ["lightcav", 20], ["knights", 20]], false, 1), army([["spears", 60]], false, 1)]})

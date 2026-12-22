@@ -11,6 +11,7 @@ var caption := ""
 var badge := ""
 var keycap := ""                 # on a computer: the key that works it
 var round_key := false
+var stacked := false             # the sign over its name
 var lit := false                 # a state that stays on (skirmish, open gate)
 var wait: Callable               # returns 0..1: how much of the cooldown is left
 var enabled: Callable            # returns false when it cannot be used
@@ -25,6 +26,13 @@ static func make(p_glyph: String, p_caption: String, p_size: Vector2, p_round :=
 	k.size = p_size
 	k.mouse_filter = Control.MOUSE_FILTER_STOP
 	return k
+
+## centred writing that shrinks until it fits (names are longer in other languages)
+static func fit_text(on: CanvasItem, text: String, at: Vector2, w: float, px: int, col: Color) -> void:
+	var f := ThemeDB.fallback_font if not on is Control else (on as Control).get_theme_default_font()
+	while px > 10 and f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w:
+		px -= 1
+	on.draw_string(f, at, text, HORIZONTAL_ALIGNMENT_CENTER, w, px, col)
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
@@ -86,8 +94,12 @@ func _draw() -> void:
 	else:
 		var rect := Rect2(Vector2.ZERO, size)
 		draw_style_box(UI.sb(bg, line, 2, 6, 0), rect)
-		Glyph.paint(self, glyph, Vector2(8 if caption != "" else (size.x - 30) * 0.5, (size.y - 30) * 0.5), 30.0, ink)
-		if caption != "":
+		if stacked:
+			Glyph.paint(self, glyph, Vector2((size.x - 30) * 0.5, 7), 30.0, ink)
+			fit_text(self, caption, Vector2(3, size.y - 8), size.x - 6, 14, ink)
+		else:
+			Glyph.paint(self, glyph, Vector2(8 if caption != "" else (size.x - 30) * 0.5, (size.y - 30) * 0.5), 30.0, ink)
+		if caption != "" and not stacked:
 			draw_string(f, Vector2(44, size.y * 0.5 + 6), caption, HORIZONTAL_ALIGNMENT_LEFT, size.x - 50, 15, ink)
 		if left > 0.0:
 			draw_rect(Rect2(2, 2, (size.x - 4) * left, size.y - 4), Color(0, 0, 0, 0.55))

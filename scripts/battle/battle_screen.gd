@@ -94,6 +94,9 @@ var ov_on := false
 var ov_back := {}
 var help_card: Control
 var long_ready := false         # touch: the press has lasted long enough to draw a line
+var many := false               # touch: every tap adds a platoon to the choice (the "more" card)
+var carrying := false           # a card pulled out of the strip, onto the field
+var cards_scroll: ScrollContainer
 var group_chips: Array = []
 var moment: MomentBanner
 var hurt := {}                  # reg id -> [men a moment ago, real time of the last loss]: the banner flashes
@@ -115,15 +118,10 @@ func _ready() -> void:
 	Settings.crumb("interfaccia costruita")
 	RenderingServer.frame_post_draw.connect(_frame_drawn)
 	RenderingServer.frame_pre_draw.connect(_frame_start)
-	pivot = Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 6.0)
+	pivot = _home()
 	yaw = 0.0
-	dist = 105.0
-	if not sim.siege:
-		# both armies in sight while you deploy
-		pivot = Vector3(sim.W * 0.5, 0, sim.H * 0.5)
-		dist = 150.0
-		ov_on = true
-		ov_back = {"p": Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 6.0), "d": 105.0}
+	dist = HOME_DIST
+	ov_back = {"p": pivot, "d": dist}
 	if sim.siege and sim.def_side == 0:
 		# from inside the town, looking out over our own walls
 		pivot = Vector3(sim.W * 0.5, 0, sim.wall_y + 10.0)
@@ -137,6 +135,12 @@ func _ready() -> void:
 		_toast(L.t("In guardia!"))
 	if cfg.get("lesson", false):
 		Lessons.battle(self)
+
+## where the view opens: the whole of your zone in the free part of the screen, between the top bar and
+## the cards (it used to look at the middle of the field, with your men behind the cards)
+const HOME_DIST := 185.0
+func _home() -> Vector3:
+	return Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 3.0)
 
 func _exit_tree() -> void:
 	Sfx.music("")
@@ -279,8 +283,7 @@ func _key(ev: InputEventKey) -> void:
 			groups[g] = sel.duplicate()
 			_toast(L.t("Gruppo %d salvato") % g)
 		elif groups.has(g):
-			sel = (groups[g] as Array).filter(func(id): return sim.regs[id].is_active())
-			_center_on_sel()
+			_call_group(g)
 	elif k == KEY_EQUAL or k == KEY_PLUS or k == KEY_KP_ADD:
 		_step_speed(1)
 	elif k == KEY_MINUS or k == KEY_KP_SUBTRACT:
@@ -299,8 +302,17 @@ func _key(ev: InputEventKey) -> void:
 	elif k == KEY_P and not ctrl:
 		PixelArt.toggle_paint(svc)
 		_toast(L.t("Finitura dipinta: sì") if Settings.paint else L.t("Finitura dipinta: no"))
+	elif sim.phase == "deploy" and not sel.is_empty():
+		match k:
+			KEY_COMMA: _d_turn(-1)
+			KEY_PERIOD: _d_turn(1)
+			KEY_F: quick.toggle_forms()
 	elif sim.phase == "battle" and not sim.direct and not sel.is_empty():
 		match k:
+			KEY_R:
+				_o_run()
+			KEY_O:
+				_toggle_fan()
 			KEY_C:
 				_o_charge()
 				slow_orders_now()
@@ -552,6 +564,9 @@ func _build_hud() -> void:
 	top_time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(top_time)
 	top_msg = UI.label("", 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
+	for l in [top_msg, top_time]:
+		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		l.add_theme_constant_override("outline_size", 6)
 	top_msg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(top_msg)
 	undo_btn = UI.icon_button("back", _undo, 52, L.t("Annulla l'ultimo ordine"))
@@ -567,19 +582,19 @@ func _build_hud() -> void:
 	# toast
 	toast = UI.label("", 24, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
 	toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	toast.offset_top = 70
+	toast.offset_top = 124
 	toast.offset_left = -300; toast.offset_right = 300
 	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	toast.add_theme_constant_override("outline_size", 6)
 	hud.add_child(toast)
-	# the great moments of the fight: a ribbon across the middle of the screen
+	# the great moments of the fight: a ribbon under the top bar, off the fighting
 	moment = MomentBanner.new()
-	moment.set_anchors_preset(Control.PRESET_CENTER)
-	moment.offset_left = -360; moment.offset_right = 360
-	moment.offset_top = -150; moment.offset_bottom = -78
+	moment.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	moment.offset_left = -270; moment.offset_right = 270
+	moment.offset_top = 68; moment.offset_bottom = 122
 	hud.add_child(moment)
-	# bottom: ONE strip of cards (all, then each platoon); a double tap on a card takes all of its kind
+	# bottom: ONE strip of cards: all, the arms (foot, shooters, horse), "more than one", then each platoon
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	scroll.offset_left = 10; scroll.offset_right = -112
@@ -587,9 +602,18 @@ func _build_hud() -> void:
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	hud.add_child(scroll)
+	cards_scroll = scroll
 	cards_box = UI.hbox(6)
 	scroll.add_child(cards_box)
 	_add_card(-1)
+	var kinds := {}
+	for id in _mine():
+		kinds[sim.regs[id].kind()] = true
+	for g in RegCard.KINDS:
+		if kinds.size() > 1 and kinds.has(RegCard.KINDS[g]):
+			_add_card(g)
+	if _mine().size() > 1:
+		_add_card(RegCard.MORE)
 	for r in sim.regs:
 		if r.side == 0 and not r.captain and not r.ally:
 			_add_card(r.id)
@@ -609,12 +633,12 @@ func _build_hud() -> void:
 		cap_btn.add_child(face)
 	_build_fan()
 	_build_direct()
-	# ONE bar of orders over the cards: the four given most, "more", then the arms of the chosen platoons
+	# ONE bar of orders over the cards, then the arms of the chosen platoons
 	quick = QuickBar.new()
 	quick.setup(self)
 	quick.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	quick.offset_left = 10; quick.offset_right = -10
-	quick.offset_top = -164; quick.offset_bottom = -106
+	quick.offset_top = -176; quick.offset_bottom = -112
 	quick.visible = false
 	hud.add_child(quick)
 	hud.add_child(quick.forms)
@@ -637,16 +661,55 @@ func _build_hud() -> void:
 	deploy_btn = UI.button(L.t("Schieramenti"), func():
 		deploy_panel.visible = not deploy_panel.visible
 		deploy_panel._sync(), 0, 60)
-	deploy_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	deploy_btn.offset_left = -430; deploy_btn.offset_right = -140
+	deploy_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	deploy_btn.offset_left = -472; deploy_btn.offset_right = -266
 	deploy_btn.offset_top = -172; deploy_btn.offset_bottom = -112
 	hud.add_child(deploy_btn)
 	# deploy button
 	start_btn = UI.primary(L.t("Alla battaglia!"), _start)
-	start_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	start_btn.offset_left = -130; start_btn.offset_right = 130
+	start_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	start_btn.offset_left = -258; start_btn.offset_right = -8
 	start_btn.offset_top = -172; start_btn.offset_bottom = -112
 	hud.add_child(start_btn)
+	_build_groups()
+
+## three groups of platoons to call back with a tap (held down: the chosen platoons are saved there)
+func _build_groups() -> void:
+	if _mine().size() < 3:
+		return
+	var row := UI.hbox(6)
+	row.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	row.offset_left = -204; row.offset_right = -14
+	row.offset_top = minimap.offset_bottom + 8; row.offset_bottom = minimap.offset_bottom + 54
+	hud.add_child(row)
+	for g in [1, 2, 3]:
+		var chip := UI.pill(["I", "II", "III"][g - 1], func(): pass, false, 0, 46)
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chip.tooltip_text = L.t("Tocca: richiama il gruppo. Tieni premuto: salva i reparti scelti")
+		var since := {"t": 0}
+		chip.button_down.connect(func(): since["t"] = Time.get_ticks_msec())
+		chip.button_up.connect(func():
+			if Time.get_ticks_msec() - int(since["t"]) > 400 and not sel.is_empty():
+				_save_group(g)
+			else:
+				_call_group(g))
+		row.add_child(chip)
+		group_chips.append(chip)
+
+func _save_group(g: int) -> void:
+	if sel.is_empty():
+		_toast(L.t("Prima scegli i reparti, poi tieni premuto per salvare il gruppo"))
+		return
+	groups[g] = sel.duplicate()
+	Sfx.play("order")
+	_toast(L.t("Gruppo %d salvato") % g)
+
+func _call_group(g: int) -> void:
+	if not groups.has(g):
+		_toast(L.t("Prima scegli i reparti, poi tieni premuto per salvare il gruppo"))
+		return
+	sel = (groups[g] as Array).filter(func(id): return sim.regs[id].is_active())
+	_show_sel()
 
 func _medallion(glyph: String, tip: String, cb: Callable) -> Control:
 	var m := Button.new()
@@ -680,7 +743,7 @@ var minimap: Control
 func _build_fan() -> void:
 	fan = UI.card(10, Color(0.06, 0.05, 0.045, 0.92))
 	fan.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	fan.offset_left = 10; fan.offset_top = -420; fan.offset_right = 596; fan.offset_bottom = -170
+	fan.offset_left = 10; fan.offset_top = -434; fan.offset_right = 596; fan.offset_bottom = -184
 	fan.visible = false
 	hud.add_child(fan)
 	var v := UI.vbox(8)
@@ -741,7 +804,7 @@ func _fill_orders() -> void:
 		"schiera":
 			items = [["line", "Linea", _form.bind("linea")], ["tight", "Serrata", _form.bind("serrata")], ["loose", "Sparsa", _form.bind("sparsa")],
 				["ring", "Cerchio", _form.bind("cerchio")], ["square", "Quadrato", _form.bind("quadrato")], ["wedge", "Cuneo", _form.bind("cuneo")],
-				["column", "Colonna", _form.bind("colonna")]]
+				["column", "Colonna", _form.bind("colonna")], ["wide", "Allarga", _o_width.bind(1)], ["narrow", "Stringi", _o_width.bind(-1)]]
 		"tiro":
 			items = [["fire", "A volontà", _o_fire_mode.bind(true)], ["hold", "A comando", _o_fire_mode.bind(false)],
 				["ai", "Affida al campo", _o_ai.bind(true)], ["captain", "Riprendi", _o_ai.bind(false)]]
@@ -780,6 +843,24 @@ func _o_turn(a: float) -> void:
 	_remember(_targets())
 	for id in _targets():
 		sim.order_face(id, sim.regs[id].face.rotated(a))
+
+## a wider (+1) or narrower (-1) front for the chosen platoons
+func _o_width(d: int) -> void:
+	_remember(_targets())
+	for id in _targets():
+		var w: int = mini(sim.regs[id].width, sim.regs[id].alive)
+		sim.order_width(id, w + d * maxi(2, int(w * 0.15)))
+	Sfx.play("order")
+
+## deployment: the chosen platoons turn on the spot, about their middle
+func _d_turn(d: int) -> void:
+	_remember(sel)
+	for id in sel:
+		var r: Regiment = sim.regs[id]
+		var mid := r.pos - r.face * r.depth() * 0.5
+		var f := r.face.rotated(d * PI / 12.0)
+		sim.deploy_move(id, mid + f * r.depth() * 0.5, f)
+	Sfx.play("order")
 
 func _o_fire_mode(on: bool) -> void:
 	_remember(_targets())
@@ -914,6 +995,10 @@ func _add_card(id: int) -> void:
 	c.sim = sim
 	c.reg_id = id
 	c.tapped.connect(_on_card)
+	c.carried.connect(_on_carry)
+	c.scrolled.connect(func(dx): cards_scroll.scroll_horizontal -= int(dx))
+	if id < 0:
+		c.custom_minimum_size.x = 68
 	cards_box.add_child(c)
 	cards.append(c)
 
@@ -1164,11 +1249,13 @@ func _hud_update(delta: float) -> void:
 		top_msg.text = L.t("Tempo rallentato mentre dai gli ordini")
 	elif sim.phase == "deploy":
 		if _pc():
-			top_msg.text = L.t("Schieramento: clic per scegliere un reparto, tasto destro per piazzarlo, trascina col destro per la linea")
+			top_msg.text = L.t("Trascina un reparto per spostarlo; col tasto destro disegni la linea")
+		elif sel.is_empty():
+			top_msg.text = L.t("Trascina un reparto o la sua carta dove lo vuoi")
 		elif Settings.line_mode == "drag":
-			top_msg.text = L.t("Schieramento: trascina per disegnare la linea")
+			top_msg.text = L.t("Tocca il campo per piazzarlo, trascina sul vuoto per la linea")
 		else:
-			top_msg.text = L.t("Schieramento: scegli un reparto, tieni premuto un attimo e trascina per la linea")
+			top_msg.text = L.t("Tocca il campo per piazzarlo; tieni premuto e trascina per la linea")
 	elif sim.siege and sim.keep_t > 0:
 		top_msg.text = L.t("La piazza sta cadendo: %d%%") % mini(100, sim.keep_t * 100 / 250)
 	elif sim.direct:
@@ -1190,7 +1277,11 @@ func _hud_update(delta: float) -> void:
 	undo_btn.disabled = undo_stack.is_empty()
 	undo_btn.modulate.a = 0.4 if undo_stack.is_empty() else 1.0
 	for c in cards:
-		c.selected = (c.reg_id >= 0 and sel.has(c.reg_id)) or (c.reg_id == -1 and sel.size() > 1 and sel.size() == _mine().size())
+		c.selected = (c.reg_id >= 0 and sel.has(c.reg_id)) or (c.reg_id == -1 and sel.size() > 1 and sel.size() == _mine().size()) or (c.reg_id == RegCard.MORE and many) \
+			or (RegCard.KINDS.has(c.reg_id) and not sel.is_empty() and _same(sel, _of_kind(RegCard.KINDS[c.reg_id])))
+	for i in group_chips.size():
+		group_chips[i].visible = not sim.direct
+		group_chips[i].modulate.a = 1.0 if groups.has(i + 1) else 0.55
 	if toast_t > 0.0:
 		toast_t -= delta
 		toast.modulate.a = clampf(toast_t, 0.0, 1.0)
@@ -1316,41 +1407,84 @@ func _nearest_enemy(p: Vector2) -> int:
 				best = r.id
 	return best
 
+func _of_kind(kd: String) -> Array:
+	return _mine().filter(func(x): return sim.regs[x].kind() == kd)
+
+func _same(a: Array, b: Array) -> bool:
+	return a.size() == b.size() and a.all(func(x): return b.has(x))
+
 func _on_card(id: int) -> void:
-	Sfx.play("click")
+	if id == RegCard.MORE:
+		many = not many
+		Sfx.play("click")
+		_toast(L.t("Ogni tocco aggiunge un reparto alla scelta") if many else L.t("Un reparto alla volta"))
+		return
 	if sim.phase == "battle":
 		slow_orders_now()
-	if id >= 0 and swap_mode and sim.phase == "deploy":
-		_select_own(id, false)
+	if id < 0:
+		# all, or one arm: a second tap lets them go
+		Sfx.play("click")
+		var those: Array = _mine() if id == -1 else _of_kind(RegCard.KINDS[id])
+		if _same(sel, those):
+			sel = []
+		elif many and id != -1:
+			for x in those:
+				if not sel.has(x):
+					sel.append(x)
+		else:
+			sel = those
 		return
-	if id >= 0:
-		var now := Time.get_ticks_msec()
-		if id == last_pick and now - last_pick_t < 420:
-			# a double tap: all of its kind (foot, shooters, horse)
-			var kd: String = sim.regs[id].kind()
-			sel = _mine().filter(func(x): return sim.regs[x].kind() == kd)
-			last_pick = -9
-			_toast(L.t({"foot": "Tutti i fanti", "archer": "Tutti i tiratori", "cav": "Tutta la cavalleria"}.get(kd, "Tutti")))
+	if sim.regs[id].is_active():
+		_select_own(id, many or _adding())
+		if sim.phase == "battle":
+			_show_sel()
+
+## Shift or Ctrl held: add to the choice
+func _adding() -> bool:
+	return Input.is_key_pressed(KEY_SHIFT) or Input.is_key_pressed(KEY_CTRL)
+
+## the view goes to the chosen platoons only when they are out of sight
+func _show_sel() -> void:
+	if sel.is_empty():
+		return
+	var area := Rect2(Vector2(60, 90), hud.size - Vector2(120, 300))
+	for id in sel:
+		var c := view.centroid(sim.regs[id])
+		var w := view.world(c.x, c.y)
+		if not cam.is_position_behind(w) and area.has_point(PixelArt.to_screen(svc, cam.unproject_position(w))):
 			return
-		last_pick = id
-		last_pick_t = now
-	if id == -1:
-		# "all": a second tap lets them all go
-		var everyone := _mine()
-		sel = [] if sel.size() == everyone.size() and not sel.is_empty() else everyone
+	_center_on_sel()
+
+## a card pulled onto the field: its platoon stands (or marches) where the finger lets it go
+func _on_carry(id: int, at: Vector2, phase: int) -> void:
+	if sim.direct or sim.winner >= 0:
 		return
-	if not sim.regs[id].is_active() and sim.phase != "deploy":
+	if phase == 0:
+		var those: Array = [id]
+		if id == -1:
+			those = _mine()
+		elif id < 0:
+			those = _of_kind(RegCard.KINDS[id])
+		if id < 0 or not sel.has(id):
+			sel = those.filter(func(x): return sim.regs[x].is_active())
+		carrying = not sel.is_empty()
+		swap_mode = false
+		slow_orders_now()
+	if not carrying:
 		return
-	if sel.has(id):
-		sel.erase(id)
-	else:
-		sel.append(id)
-	# centre the camera on it when it is the only one
-	if sel.size() == 1:
-		var r: Regiment = sim.regs[id]
-		var c := view.centroid(r)
-		ov_on = false
-		_fly_to(Vector3(c.x, 0, c.y), dist)
+	drag_mode = "carry"
+	var out := at.y < hud.size.y - 106.0
+	if phase < 2:
+		if out:
+			_preview(at)
+		else:
+			view.draw_ghost([], [])
+		return
+	if out:
+		_drag_end(at)
+	carrying = false
+	drag_mode = ""
+	view.draw_ghost([], [])
 
 func _set_direct(on: bool) -> void:
 	if on and (sim.captain_reg[0] < 0 or sim.captain_dead[0]):
@@ -1359,7 +1493,7 @@ func _set_direct(on: bool) -> void:
 	if not on:
 		sim.direct_block(false)
 	direct_box.visible = on
-	cards_box.get_parent().visible = not on
+	cards_scroll.visible = not on
 	fan.visible = false
 	if not on:
 		dist = 100.0
@@ -1402,19 +1536,31 @@ func _field_point(screen: Vector2) -> Vector2:
 		t += maxf(0.5, (p.y - h) * 0.7)
 	return Vector2(p.x, p.z)
 
-func _reg_at(p: Vector2) -> int:
+## the platoon standing at a point: its real footprint, turned as it is turned, with a little margin
+func _reg_at(p: Vector2, captain := false) -> int:
 	var best := -1
 	var bd := 1e9
+	var pad := clampf(dist * 0.014, 1.0, 2.5)
 	for r in sim.regs:
-		if r.alive <= 0 or r.mstate == Regiment.M.GONE or r.captain:
+		if r.alive <= 0 or r.mstate == Regiment.M.GONE or (r.captain and not captain):
 			continue
-		var c := view.centroid(r)
-		var rad := maxf(5.0, r.front_width() * 0.5 + 2.0)
-		var d := c.distance_to(p)
-		if d < rad and d < bd:
-			bd = d
+		var d := p - view.centroid(r)
+		var x := absf(d.dot(r.right()))
+		var y := absf(d.dot(r.face))
+		if x < maxf(2.0, r.front_width() * 0.5) + pad and y < maxf(1.5, r.depth() * 0.5) + pad and d.length() < bd:
+			bd = d.length()
 			best = r.id
 	return best
+
+## the platoon of yours a drag takes hold of, or -1. While you deploy: any of them, the captain too;
+## in battle only the chosen ones, so that looking around never moves anybody
+func _grab(screen: Vector2) -> int:
+	var on := _tag_at(screen)
+	if on < 0 or sim.regs[on].side != 0:
+		on = _reg_at(_field_point(screen), sim.phase == "deploy")
+	if on < 0 or sim.regs[on].side != 0 or sim.regs[on].ally:
+		return -1
+	return on if sim.phase == "deploy" or sel.has(on) else -1
 
 func _pc() -> bool:
 	match Settings.controls:
@@ -1516,6 +1662,7 @@ func _on_field_input(e: InputEvent) -> void:
 		touches[sd.index] = sd.position
 		if touches.size() >= 2:
 			_two_move()
+			_pan(sd.relative / touches.size())
 			return
 		if drag_mode == "two":
 			return
@@ -1525,15 +1672,17 @@ func _on_field_input(e: InputEvent) -> void:
 				info.show_for(-1)
 			held_tag = -1
 			var held_ms := Time.get_ticks_msec() - press_time
-			var on := _reg_at(drag_world)
-			if pc:
+			var on := _grab(drag_start) if not sim.direct else -1
+			if on >= 0 and (not pc or sim.phase == "deploy"):
+				drag_mode = "move"
+				if not sel.has(on):
+					sel = [on]
+			elif pc:
 				drag_mode = "box"
 				box_on = true
 				box_a = drag_start
-			elif sel.is_empty():
+			elif sel.is_empty() or sim.direct:
 				drag_mode = "pan"
-			elif on >= 0 and sel.has(on):
-				drag_mode = "move"
 			elif Settings.line_mode == "drag" or held_ms >= 350:
 				drag_mode = "line"
 			else:
@@ -1615,7 +1764,7 @@ func _tap(screen: Vector2) -> void:
 		if sim.regs[on].ally:
 			_toast(L.t("Alleati: li guida il loro signore."))
 		else:
-			_select_own(on, _pc() and (Input.is_key_pressed(KEY_SHIFT) or Input.is_key_pressed(KEY_CTRL)))
+			_select_own(on, many or _adding())
 		return
 	if _pc():
 		# the left button only chooses: empty ground lets go of the choice, orders are the right button
@@ -1645,6 +1794,7 @@ func _select_own(id: int, add: bool) -> void:
 		return
 	last_pick = id
 	last_pick_t = now
+	sel = sel.filter(func(x): return not sim.regs[x].captain)
 	if add:
 		if sel.has(id):
 			sel.erase(id)
@@ -1677,6 +1827,12 @@ func _order_tap(screen: Vector2, on: int) -> void:
 			sim.order_attack(id, on, run_mode or sim.regs[id].kind() == "cav")
 		_ping(view.centroid(sim.regs[on]), UI.RED)
 		Sfx.play("order")
+		return
+	if sim.phase == "deploy":
+		drag_mode = "carry"
+		_drag_end(screen)
+		drag_mode = ""
+		_ping(p, UI.BRASS)
 		return
 	# move keeping the group's shape
 	_remember(sel)
@@ -1734,6 +1890,8 @@ func _undo() -> void:
 		var r: Regiment = sim.regs[id]
 		var d: Dictionary = snap[id]
 		if sim.phase == "deploy":
+			r.form = d["form"]
+			r.loose = d["loose"]
 			sim.deploy_move(id, d["pos"], d["face"], d["width"])
 			continue
 		r.order = d["order"]
@@ -1793,27 +1951,29 @@ func _center_on_sel() -> void:
 func _toggle_overview() -> void:
 	if ov_on:
 		ov_on = false
-		_fly_to(ov_back.get("p", Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 6.0)), float(ov_back.get("d", 105.0)))
+		_fly_to(ov_back.get("p", _home()), float(ov_back.get("d", 105.0)))
 	else:
 		ov_back = {"p": pivot, "d": dist}
 		ov_on = true
-		_fly_to(Vector3(sim.W * 0.5, 0, sim.H * 0.5), 200.0)
+		_fly_to(Vector3(sim.W * 0.5, 0, sim.H * 0.79), DIST_MAX)     # the far edge under the top bar, ours over the cards
 
 const HELP_PC := ["Clic sinistro: sceglie un reparto (Maiusc per aggiungere, due clic: tutti quelli dello stesso tipo)",
 	"Trascina col sinistro sul vuoto: scelta ad area",
 	"Clic destro: i reparti scelti marciano o attaccano il nemico indicato",
 	"Trascina col destro: disegna la linea di battaglia",
 	"Tasto centrale oppure WASD e frecce: sposta la visuale. Rotella: zoom. Q ed E: ruota",
-	"C carica, H tieni, V avanza, B arretra, X ritirata, F formazioni",
+	"Schieramento: trascina un reparto col sinistro per spostarlo, virgola e punto lo girano",
+	"C carica, H tieni, V avanza, B arretra, R corsa, X ritirata, F formazioni, O tutti gli ordini",
 	"Spazio: pausa tattica. + e -: velocità. Tab: vista d'insieme. Invio: alla battaglia",
 	"Ctrl+1...9 salva un gruppo, 1...9 lo richiama. Ctrl+Z: annulla l'ultimo ordine. Ctrl+A: tutti",
 	"T: ora del giorno (mezzogiorno, pomeriggio, ora d'oro, tramonto). P: finitura dipinta"]
 const HELP_TOUCH := ["Tocca uno stendardo o una carta per scegliere un reparto; due tocchi: tutti quelli dello stesso tipo",
-	"Un dito sul vuoto sposta la visuale; due dita fanno zoom e ruotano",
-	"Per la linea di battaglia tieni premuto un attimo sul vuoto e poi trascina",
+	"Schieramento: trascina un reparto, o la sua carta, dove lo vuoi. La barra lo gira, lo allarga e lo stringe",
+	"Con un reparto scelto, trascina sul vuoto: disegni la linea di battaglia",
 	"Tocca il terreno: i reparti scelti marciano. Tocca un nemico: lo attaccano",
-	"Tieni premuto uno stendardo: scheda del reparto",
-	"La barra sopra le carte dà gli ordini più usati; la freccia in alto annulla l'ultimo"]
+	"Due dita spostano, avvicinano e ruotano la visuale; con nessun reparto scelto basta un dito",
+	"La carta Più reparti: ogni tocco aggiunge un reparto. I tasti I, II e III salvano e richiamano tre gruppi",
+	"Tieni premuto uno stendardo: scheda del reparto. La freccia in alto annulla l'ultimo ordine"]
 
 func _toggle_help() -> void:
 	if help_card != null:
@@ -1875,15 +2035,29 @@ func _line_plan(screen: Vector2) -> Array:
 	var a := drag_world
 	var b := _field_point(screen)
 	var out: Array = []
-	if drag_mode == "move":
-		var c := Vector2.ZERO
-		for id in sel:
-			c += sim.regs[id].pos
-		c /= sel.size()
-		var f := (b - a).normalized() if a.distance_to(b) > 2.0 else Vector2(0, -1)
+	if drag_mode in ["move", "carry"]:
+		# they keep their places among themselves: held by the hand, or brought under the finger
+		var by := b - a
+		if drag_mode == "carry":
+			var c := Vector2.ZERO
+			for id in sel:
+				c += view.centroid(sim.regs[id])
+			by = b - c / sel.size()
+		var placing := sim.phase == "deploy"
+		if placing:
+			# at the edge of the zone the whole group stops, nobody is squeezed on his neighbour
+			var fix := Vector2.ZERO
+			for id in sel:
+				var r: Regiment = sim.regs[id]
+				var q := sim.deploy_fit(r, r.pos + by, r.face) - (r.pos + by)
+				if absf(q.x) > absf(fix.x):
+					fix.x = q.x
+				if absf(q.y) > absf(fix.y):
+					fix.y = q.y
+			by += fix
 		for id in sel:
 			var r: Regiment = sim.regs[id]
-			out.append([id, b + (r.pos - c), f, -1])
+			out.append([id, r.pos + by, r.face if placing or by.length() < 6.0 else by.normalized(), -1])
 		return out
 	var dir := b - a
 	var L0 := dir.length()
@@ -1932,6 +2106,11 @@ func _preview(screen: Vector2) -> void:
 	view.draw_ghost(slots, arr)
 
 func _drag_end(screen: Vector2) -> void:
+	if drag_mode in ["move", "carry"] and sim.phase == "battle":
+		var foe := _pick(screen)
+		if foe >= 0 and sim.regs[foe].side == 1:
+			_order_tap(screen, foe)          # dropped on an enemy: at them
+			return
 	var plan := _line_plan(screen)
 	if not plan.is_empty():
 		_remember(sel)

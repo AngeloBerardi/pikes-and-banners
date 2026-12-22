@@ -17,7 +17,7 @@ var sfx_volume := 0.8
 var music_volume := 0.6
 var battle_speed := 1.0
 var camera_invert := false
-var line_mode := "press"      # touch: the battle line is drawn "press" (after a short hold) or "drag" (straight away, as before)
+var line_mode := "drag"       # touch: the battle line is drawn "drag" (straight away) or "press" (after a short hold)
 var slow_orders := true       # battle: time slows down for a few seconds while you give orders
 var drama := true             # battle: a moment of slow motion at the great moments (clash, rout, hill taken)
 var diagnostics := false      # battle: write the step of every frame to a file (crash hunt); on by itself after a crash
@@ -299,7 +299,7 @@ func load_cfg() -> void:
 	music_volume = float(c.get_value("audio", "music", music_volume))
 	battle_speed = float(c.get_value("game", "battle_speed", battle_speed))
 	camera_invert = bool(c.get_value("game", "camera_invert", camera_invert))
-	line_mode = str(c.get_value("game", "line_mode", line_mode))
+	line_mode = str(c.get_value("game", "line_gesture", line_mode))     # a new key: the old one had "press" saved for everybody
 	slow_orders = bool(c.get_value("game", "slow_orders", slow_orders))
 	drama = bool(c.get_value("game", "drama", drama))
 	diagnostics = bool(c.get_value("game", "diagnostics", diagnostics))
@@ -327,7 +327,7 @@ func save_cfg() -> void:
 	c.set_value("audio", "music", music_volume)
 	c.set_value("game", "battle_speed", battle_speed)
 	c.set_value("game", "camera_invert", camera_invert)
-	c.set_value("game", "line_mode", line_mode)
+	c.set_value("game", "line_gesture", line_mode)
 	c.set_value("game", "slow_orders", slow_orders)
 	c.set_value("game", "drama", drama)
 	c.set_value("game", "diagnostics", diagnostics)
