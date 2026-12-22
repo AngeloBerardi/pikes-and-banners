@@ -12,24 +12,21 @@ const NAMES := {"classico": "Classico", "tenaglia": "Tenaglia", "destra": "Ala d
 func setup(p_screen: Control) -> void:
 	screen = p_screen
 	sim = p_screen.sim
-	add_theme_stylebox_override("panel", UI.sb(Color(0.06, 0.05, 0.045, 0.94), UI.BRASS_D, 2, 4, 8))
+	add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	var v := UI.vbox(6)
 	add_child(v)
-	var row := UI.hbox(8)
+	var row := GridContainer.new()
+	row.columns = 2
+	row.add_theme_constant_override("h_separation", 6)
+	row.add_theme_constant_override("v_separation", 6)
 	v.add_child(row)
 	for name in BattleSim.PRESETS:
 		row.add_child(_preset(name))
-	var foot := UI.hbox(8)
-	v.add_child(foot)
 	swap_btn = UI.pill(L.t("Scambia due reparti"), func():
 		screen.swap_mode = not screen.swap_mode
 		screen.sel.clear()
 		_sync(), false, 0, 46)
-	foot.add_child(swap_btn)
-	var note := UI.label(L.t("Scegli uno schieramento o sposta i reparti a mano. Pallini verdi: boschi. Triangoli dorati: alture."), 15, UI.MUTED)
-	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	foot.add_child(note)
+	v.add_child(swap_btn)
 	visible = false
 
 func _sync() -> void:

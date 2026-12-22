@@ -1,18 +1,18 @@
 class_name CommandBar
-extends HBoxContainer
-## Above the platoon cards: the abilities of the chosen platoons, and in a siege the orders only a
+extends GridContainer
+## The entry "moves" of the orders on the left: the abilities of the chosen platoons, and in a siege the orders only a
 ## siege has (oil and sortie for who holds the walls, aim for who batters them).
 
 var screen: Control
 var sim: BattleSim
 var _key := ""
-var _note: Label
 
 func setup(p_screen: Control) -> void:
 	screen = p_screen
 	sim = p_screen.sim
-	alignment = BoxContainer.ALIGNMENT_CENTER
-	add_theme_constant_override("separation", 8)
+	columns = 2
+	add_theme_constant_override("h_separation", 6)
+	add_theme_constant_override("v_separation", 6)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 ## ability -> [reg ids] among the chosen ones (or all of yours when nothing is chosen)
@@ -44,15 +44,11 @@ func refresh() -> void:
 	for ch in get_children():
 		remove_child(ch)
 		ch.queue_free()
-	_note = null
-	# room in the one bar: with many arms at once, the keys shrink to their sign (the name stays as a tip)
-	var extras := (2 if sim.gate_hp > 0.0 else 1) if defending else 0
-	extras += 1 if aim else 0
-	var few := abs.size() + extras <= 3
 	for ab in abs:
 		var data: Dictionary = DB.ABILITIES[ab]
 		var ids: Array = abs[ab]
-		var b := TouchKey.make(data["icon"], L.t(data["name"]) if few else "", Vector2(160 if few else 64, 64))
+		var b := TouchKey.make(data["icon"], L.t(data["name"]), QuickBar.KEY)
+		b.stacked = true
 		b.tooltip_text = L.t(data["name"])
 		b.name = "ab_" + ab
 		if ids.size() > 1:
@@ -74,7 +70,8 @@ func refresh() -> void:
 				screen._toast(L.t(data["name"]) + ": " + L.t(data["desc"])))
 		add_child(b)
 	if defending:
-		var oil := TouchKey.make("cauldron", L.t("Olio bollente") if few else "", Vector2(160 if few else 64, 64))
+		var oil := TouchKey.make("cauldron", L.t("Olio bollente"), QuickBar.KEY)
+		oil.stacked = true
 		oil.tooltip_text = L.t("Olio bollente")
 		oil.name = "oil"
 		oil.wait = func() -> float: return float(sim.oil_cd) / 220.0
@@ -84,26 +81,21 @@ func refresh() -> void:
 				screen._toast(L.t("L'olio non è pronto") if sim.oil > 0 else L.t("L'olio è finito")))
 		add_child(oil)
 		if sim.gate_hp > 0.0:
-			var gate := TouchKey.make("door", L.t("Sortita") if few else "", Vector2(150 if few else 64, 64))
+			var gate := TouchKey.make("door", L.t("Sortita"), QuickBar.KEY)
+			gate.stacked = true
 			gate.tooltip_text = L.t("Sortita")
-			gate.set_meta("few", few)
 			gate.name = "gate"
 			gate.down.connect(func(): sim.open_gate(not sim.gate_open))
 			add_child(gate)
 	if aim:
-		var free := TouchKey.make("target", L.t("Mira libera") if few else "", Vector2(150 if few else 64, 64))
+		var free := TouchKey.make("target", L.t("Mira libera"), QuickBar.KEY)
+		free.stacked = true
 		free.tooltip_text = L.t("Mira libera")
 		free.down.connect(func():
 			for id in _throwers():
 				sim.regs[id].aim = {}
 			screen._toast(L.t("Le macchine scelgono da sole il bersaglio")))
 		add_child(free)
-		if few and abs.is_empty():
-			_note = UI.label(L.t("Tocca le mura o un nemico per bersagliarlo"), 15, UI.PARCH)
-			_note.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-			_note.add_theme_constant_override("outline_size", 5)
-			_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			add_child(_note)
 	_live(abs)
 
 func _live(abs: Dictionary) -> void:
@@ -113,8 +105,7 @@ func _live(abs: Dictionary) -> void:
 	var gate := get_node_or_null("gate") as TouchKey
 	if gate:
 		gate.lit = sim.gate_open
-		if gate.get_meta("few", true):
-			gate.caption = L.t("Chiudi la porta") if sim.gate_open else L.t("Sortita")
+		gate.caption = L.t("Chiudi la porta") if sim.gate_open else L.t("Sortita")
 	var sk := get_node_or_null("ab_skirmish") as TouchKey
 	if sk and abs.has("skirmish"):
 		sk.lit = abs["skirmish"].all(func(id): return sim.regs[id].skirm)

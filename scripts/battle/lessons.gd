@@ -76,8 +76,8 @@ static func battle(b: Control) -> Guide:
 			"enter": func(): b.sel = [],
 			"target": func() -> Rect2: return card.call(horse),
 			"done": func() -> bool: return sim.regs[horse].order == "attack" or sim.regs[horse].engaged},
-		{"title": "Le mosse d'arme", "text": "Con un reparto scelto, sopra le carte compare la barra dei suoi comandi: ogni arma ha la sua mossa (muro di lance, salva, carica a fondo). Usane una.",
-			"target": func() -> Rect2: return _rect(b.cmd_bar),
+		{"title": "Le mosse d'arme", "text": "Con un reparto scelto, a sinistra compaiono i suoi ordini. Apri Mosse: ogni arma ha la sua (muro di lance, salva, carica a fondo). Usane una.",
+			"target": func() -> Rect2: return _rect(b.cmd_bar) if b.cmd_bar.is_visible_in_tree() else _rect(b.quick.rail["moves"]),
 			"done": func() -> bool:
 				for r in sim.regs:
 					if r.side == 0 and not r.captain and (r.boost_t > 0 or r.cd > 0):

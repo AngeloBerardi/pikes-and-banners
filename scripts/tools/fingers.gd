@@ -105,11 +105,14 @@ func _run() -> void:
 		return null
 	var spot := func(p: Vector2) -> Vector2:                  # field -> screen
 		return PixelArt.to_screen(b.svc, b.cam.unproject_position(b.view.world(p.x, p.y)))
-	var key := func(sign: String) -> Control:
-		for k in b.quick.keys + b.quick.line_keys:
-			if k.glyph == sign and k.is_visible_in_tree():
-				return k
-		return null
+	var key := func(id: String) -> Control:
+		return b.quick.keys[id]
+	var seen := func() -> int:                                 # how many things there are to press
+		var n := 0
+		for c in b.quick.find_children("*", "Control", true, false) + b.tray.find_children("*", "Button", true, false):
+			if c.is_visible_in_tree() and (c is TouchKey or c is Button):
+				n += 1
+		return n
 	var ids: Array = b._mine()
 	var sw: Regiment = sim.regs[ids[0]]
 	var sp: Regiment = sim.regs[ids[1]]
@@ -123,10 +126,13 @@ func _run() -> void:
 	check(b.sel == [sp.id], "un tocco su un'altra carta cambia reparto, non lo aggiunge (%s)" % str(b.sel))
 	check(is_equal_approx(b.dist, hill) and not b.flying, "nello schieramento la visuale resta ferma")
 	await rest()
-	await tap(centre(card.call(RegCard.MORE)))
-	await tap(centre(card.call(sw.id)))
-	check(b.sel.size() == 2, "con «Più reparti» il tocco aggiunge")
-	await tap(centre(card.call(RegCard.MORE)))
+	await swipe(centre(card.call(sw.id)), centre(card.call(bow.id)))
+	check(b.sel.size() == 3 and b.sel.has(sp.id), "il dito lungo le carte sceglie tutti quelli che tocca (%s)" % str(b.sel))
+	b.sel = [sw.id]
+	await touch(centre(card.call(bow.id)), true)
+	card.call(bow.id)._held = 1.0
+	await touch(centre(card.call(bow.id)), false)
+	check(b.sel == [sw.id, bow.id], "carta tenuta premuta: si aggiunge agli altri")
 	await rest()
 	b.sel.clear()
 	await tap(centre(card.call(-2)))
@@ -160,13 +166,19 @@ func _run() -> void:
 	await swipe(spot.call(Vector2(30, 190)), spot.call(Vector2(62, 214)))
 	check(sp.front_width() > 25.0 and absf(sp.face.angle_to(f0)) > 0.3, "trascino sul vuoto: disegno la linea, larga e obliqua (fronte %.0f)" % sp.front_width())
 	var w0 := sp.width
+	await _frames(2)
+	check(b.quick.cat == "", "schierando, a sinistra c'è solo il menu")
+	await tap(centre(b.quick.rail["forms"]))
+	await _frames(2)
 	await tap(centre(key.call("narrow")))
 	check(sp.width < w0, "Stringi")
 	await tap(centre(key.call("wide")))
 	await tap(centre(key.call("wide")))
 	check(sp.width >= w0, "Allarga")
 	var f1 := sp.face
-	await tap(centre(key.call("turn_r")))
+	await tap(centre(b.quick.rail["front"]))
+	await _frames(2)
+	await tap(centre(key.call("d_right")))
 	check(absf(absf(sp.face.angle_to(f1)) - PI / 12.0) < 0.01, "Gira a destra: di 15 gradi, una volta sola")
 	var cap: Regiment = sim.regs[sim.captain_reg[0]]
 	await swipe(spot.call(cap.pos), spot.call(Vector2(200, 200)))
@@ -202,9 +214,12 @@ func _run() -> void:
 	b.paused = true
 	b.flying = false
 	await rest()
+	check(b.sel.is_empty() and seen.call() == 1, "nessun reparto scelto: solo le carte e il capitano (%d tasti)" % seen.call())
 	await tap(centre(card.call(-4)))
 	check(b.sel == b._of_kind("cav"), "la carta Cavalli (%s)" % str(b.sel))
 	b.sel = [ids[3]]
+	await _frames(3)
+	check(b.quick.cat == "move" and seen.call() <= 13, "con un reparto: il menu e gli ordini di movimento (%d tasti)" % seen.call())
 	await tap(centre(key.call("up")))
 	var horse: Regiment = sim.regs[ids[3]]
 	check(horse.order == "move", "Avanza dà l'ordine (%s)" % horse.order)
@@ -212,18 +227,27 @@ func _run() -> void:
 	check(b.run_mode, "Corsa")
 	await tap(centre(key.call("charge")))
 	check(horse.order == "attack", "Carica")
-	await tap(centre(key.call("flag")))
-	check(b.fan.visible, "Ordini apre tutti gli ordini")
-	b.fan.visible = false
-	var chip: Control = b.group_chips[0]
-	await touch(centre(chip), true)
-	await rest()
-	await touch(centre(chip), false)
+	check(b.quick.cat == "move", "dopo tre ordini la voce resta aperta")
+	await tap(centre(card.call(-1)))
+	await _frames(3)
+	check(b.quick.title.text == L.t("Tutti"), "il titolo dice chi obbedisce (%s)" % b.quick.title.text)
+	await tap(centre(b.quick.rail["moves"]))
+	await _frames(3)
+	check(b.cmd_bar.is_visible_in_tree() and b.cmd_bar.get_child_count() > 2, "Mosse apre le mosse di tutti")
+	var every := true
+	for id in b.quick.keys:
+		var page: String = ""
+		for pg in b.quick.pages:
+			if b.quick.pages[pg].is_ancestor_of(b.quick.keys[id]):
+				page = pg
+		if b.quick.cat != page:
+			b.quick.open(page)
+		await _frames(2)
+		var rc: Rect2 = b.quick.keys[id].get_global_rect()
+		every = every and b.quick.keys[id].is_visible_in_tree() and Rect2(0, 60, 1280, 660).encloses(rc) and not rc.intersects(b.tray.get_global_rect())
+	check(every, "ogni ordine si raggiunge con due tocchi, tutto dentro lo schermo")
 	b.sel.clear()
-	await tap(centre(chip))
-	check(b.sel == [horse.id], "un gruppo salvato si richiama con un tocco (%s, %s)" % [str(b.sel), str(b.groups)])
-	await tap(centre(key.call("x")))
-	check(b.sel.is_empty(), "Nessuno libera la scelta")
+	await _frames(2)
 	var foe: Regiment = null
 	for r in sim.regs:
 		if r.side == 1 and not r.captain:

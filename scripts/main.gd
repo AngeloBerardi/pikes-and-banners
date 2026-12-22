@@ -193,9 +193,9 @@ func smoke() -> void:
 	b._form("quadrato")
 	b._start()
 	b._toggle_fan()
-	for cat in ["muovi", "fronte", "schiera", "tiro"]:
-		b.order_cat = cat
-		b._fill_orders()
+	b.sel = [b._mine()[0]]
+	for id in ["forms", "front", "moves", "move"]:
+		b.quick.open(id)
 	b._form("cuneo")
 	b._o_step(10.0)
 	b._o_face_enemy()
@@ -727,9 +727,7 @@ func shots(dir: String) -> void:
 	await tree.create_timer(6.0).timeout
 	await snap.call("battle")
 	b.dist = 22.0
-	b._toggle_fan()
-	b.order_cat = "schiera"
-	b._fill_orders()
+	b.quick.open("forms")
 	await tree.create_timer(1.0).timeout
 	await snap.call("battle_close")
 	var t0 := Time.get_ticks_msec()
