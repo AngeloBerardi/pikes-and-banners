@@ -2485,4 +2485,13 @@ const T := {
 	"Quattro libri in basso sulla mappa. Capitano: talenti, equipaggiamento, obiettivi, diario ed enciclopedia. Compagnia: uomini, promozioni e prigionieri. Affari: rotte, prezzi, commesse e banco. Dominio: clan, feudi, regni, leggi ed eserciti. Gli ultimi due si aprono quando servono.": "Four books at the bottom of the map. Captain: talents, equipment, goals, diary and encyclopaedia. Company: men, promotions and prisoners. Trade: routes, prices, commissions and bank. Dominion: clan, fiefs, realms, laws and armies. The last two open when they are needed.",
 	"In città trovi reclute, mercato, incarichi e taverna; gli altri luoghi si aprono man mano che cresci, e il menu dice come. Davanti a mura nemiche si pianta il campo: gli ingegneri costruiscono scale, ariete, torri e macchine da lancio con legname e ferro; in città finiscono le scorte, la guarnigione tenta sortite e può arrivare un esercito di soccorso. Puoi offrire la resa o dare l'assalto, e le tue città assediate si difendono dalle mura.": "In town you find recruits, market, tasks and tavern; the other places open as you grow, and the menu tells you how. Before enemy walls you pitch camp: the engineers build ladders, a ram, towers and throwing engines from timber and iron; in the town the stores run out, the garrison tries sorties and a relief army may come. You can offer terms or storm the walls, and your own besieged towns are defended from theirs.",
 	"Il libro Affari mostra dove le merci rendono di più.": "The Trade book shows where goods earn the most.",
+	"Il campo è vostro": "The field is yours",
+	"Il campo è del nemico": "The field is the enemy's",
+	"Promossi!": "Promoted!",
+	"Un talento da scegliere, più uomini da comandare": "A talent to choose, more men to lead",
+	"Il mondo è stato ridisegnato: il capitano riparte in terre nuove con i suoi uomini, la borsa e le armi.": "The world has been redrawn: the captain sets out again in new lands with his men, his purse and his arms.",
+	"Riprendi %s, giorno %d": "Return to %s, day %d",
+	"L'ultima battaglia si è interrotta: la campagna riparte da prima dello scontro. La grafica ora è «%s».": "The last battle was cut short: the campaign resumes from before the fight. Graphics are now “%s”.",
+	"Le carte sono state ridisegnate: qualche luogo ha cambiato posto.": "The maps have been redrawn: a few places have moved.",
+	"Il mondo è stato ridisegnato: %s e la sua compagnia ripartono da qui, con uomini, borsa e armi.": "The world has been redrawn: %s and the company set out again from here, with men, purse and arms.",
 }

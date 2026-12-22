@@ -140,6 +140,8 @@ func _set_res(key: String, value: float, text_fn: Callable, instant := false, wa
 		var tw2 := l.create_tween()
 		tw2.tween_interval(0.5)
 		tw2.tween_callback(func(): l.add_theme_color_override("font_color", UI.RED.lightened(0.3) if warn else UI.PARCH))
+		if key == "gold" and diff >= 20.0:
+			Sfx.play("coin", 0.6)
 		if key in ["gold", "inf", "men"] and absf(diff) >= 1.0:
 			_floater(r["box"], ("+%d" if diff > 0 else "%d") % int(round(diff)), flash)
 		return

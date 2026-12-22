@@ -129,6 +129,50 @@ func _make(name: String) -> AudioStreamWAV:
 				var t := float(i) / RATE
 				low = lerpf(low, rng.randf_range(-1, 1), 0.06)
 				d[i] = sin(t * TAU * (62.0 - t * 30.0)) * exp(-t * 5.0) * 0.8 + low * exp(-t * 3.5) * 1.1
+		"charge":
+			# horses into men: the rumble that swells, the crash of wood and iron, the ground after it
+			d.resize(int(RATE * 1.3))
+			var lo := 0.0
+			var hi := 0.0
+			for i in d.size():
+				var t := float(i) / RATE
+				lo = lerpf(lo, rng.randf_range(-1, 1), 0.05)
+				hi = lerpf(hi, rng.randf_range(-1, 1), 0.55)
+				var gallop := absf(sin(t * TAU * 5.2)) * smoothstep(0.0, 0.25, t) * (1.0 - smoothstep(0.3, 0.42, t))
+				var crash := 0.0 if t < 0.3 else exp(-(t - 0.3) * 5.0)
+				d[i] = lo * (gallop * 2.2 + crash * 2.4) + hi * (0.0 if t < 0.3 else exp(-(t - 0.3) * 16.0)) * 0.7 + sin(t * TAU * 54.0) * crash * 0.6
+		"cheer":
+			# many throats: noise through three vowels, rising and falling
+			d.resize(int(RATE * 2.2))
+			var f1 := Vector2.ZERO
+			var f2 := Vector2.ZERO
+			for i in d.size():
+				var t := float(i) / RATE
+				var x := rng.randf_range(-1, 1)
+				var w1 := TAU * (520.0 + 120.0 * sin(t * 2.1)) / RATE
+				var w2 := TAU * (1050.0 + 160.0 * sin(t * 1.4 + 1.0)) / RATE
+				f1.y += x * 0.10 - f1.x * w1 * w1 - f1.y * 0.05
+				f1.x += f1.y
+				f2.y += x * 0.12 - f2.x * w2 * w2 - f2.y * 0.08
+				f2.x += f2.y
+				d[i] = (f1.y * 1.0 + f2.y * 0.75) * smoothstep(0.0, 0.35, t) * (1.0 - smoothstep(1.1, 2.2, t)) * (0.8 + 0.2 * sin(t * TAU * 3.3))
+		"coin":
+			d.resize(int(RATE * 0.4))
+			for i in d.size():
+				var t := float(i) / RATE
+				var second := maxf(0.0, t - 0.07)
+				d[i] = sin(t * TAU * 2093.0) * exp(-t * 22.0) * 0.22 + (0.0 if t < 0.07 else sin(second * TAU * 2794.0) * exp(-second * 14.0) * 0.26)
+		"honour":
+			# three notes of brass: a rise in rank
+			d.resize(int(RATE * 1.3))
+			for i in d.size():
+				var t := float(i) / RATE
+				var k := mini(2, int(t / 0.17))
+				var f: float = [392.0, 523.3, 659.3][k]
+				var at := t - k * 0.17
+				var env := smoothstep(0.0, 0.02, at) * (exp(-at * 5.0) if k < 2 else exp(-at * 2.6))
+				var ph := t * TAU * f
+				d[i] = (sin(ph) * 0.5 + sin(ph * 2.0) * 0.28 + sin(ph * 3.0) * 0.14) * env * 0.5
 		"whoosh":
 			d.resize(int(RATE * 0.22))
 			var air := 0.0

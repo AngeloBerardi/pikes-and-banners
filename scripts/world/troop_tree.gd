@@ -471,7 +471,7 @@ static func _sheet(book: Libro, v: VBoxContainer) -> void:
 		if open:
 			text = L.t("%s ×%d\n%d fiorini") % [L.unit_name(tt), n, each * n] if n > 0 else L.t("%s\n%d fiorini a uomo") % [L.unit_name(tt), each]
 		var go := func():
-			book._say(Truppe.promote(c, t, tt, n))
+			book._promote(t, tt, n)
 			book._refresh()
 		var pb: Button
 		if can and first:

@@ -2,7 +2,7 @@
 // INSTANCE_CUSTOM: r = phase, g = moving (0 still, up to 1.3 a walk or a trot, above a run or a
 // gallop, down to -1 as he falls dead), b = style of the blow + how far it has gone (0..1): 0 thrust,
 // 1 slash, 2 a great swing from above, 3 shooting and loading; a = team (0/1) + 2 if selected
-// + 4 bracing for the enemy or + 8 cheering.
+// + 4 bracing for the enemy, + 8 cheering or + 12 running for his life with his arms up.
 // UV.y between 0 and 0.5 = cloth that flutters (cloaks, skirts, crests). UV.x below -0.5 = a beast
 // of the pack (scripts/battle/beasts.gd): UV holds the pivot of the limb, see beast_anim.
 // UV2 is the rig (Sculpt.pack): x = limb + w1 / 2, y = int(w2 * 100) + w3 / 2.
@@ -102,7 +102,10 @@ void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float t
 	float blow = smoothstep(0.20, 0.36, p) * (1.0 - smoothstep(0.55, 1.0, p));
 	float state = floor(c.a / 4.0 + 0.001);
 	float brace = state == 1.0 ? 1.0 : 0.0;
-	float cheer = state > 1.5 ? 1.0 : 0.0;
+	float cheer = state == 2.0 ? 1.0 : 0.0;
+	float panic = state == 3.0 ? alive : 0.0;
+	// thrown through the air: the limbs flail until he strikes the ground
+	float air = 4.0 * dead * (1.0 - dead);
 	float limb = floor(rig.x + 0.001);
 	float w1 = clamp((rig.x - limb) * 2.0, 0.0, 1.0);
 	float w2 = floor(rig.y + 0.001) / 100.0;
@@ -218,7 +221,7 @@ void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float t
 			float still = 1.0 - walking;
 			s.x += still * (brace * (left ? 0.36 : -0.30) + (wnd * -0.12 + blow * 0.30) * (left ? 1.0 : -0.8) * step(style, 2.5));
 			s.y += still * (brace * (left ? 0.42 : 0.12) + blow * (left ? 0.30 : 0.0) * step(style, 2.5));
-			s.x += dead * (fall_a - 0.25) * 0.9;
+			s.x += dead * (fall_a - 0.25) * 0.9 + air * 0.6 * sin(time * 16.0 + id * 20.0 + (left ? 0.0 : 2.4));
 			s.y += dead * fall_a * 1.1;
 			joint(v, n, vec3(0.0, 0.51, -0.01), -s.y * w2);
 			joint(v, n, vec3(0.0, 0.93, 0.0), s.x * w1);
@@ -229,7 +232,7 @@ void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float t
 			if (limb < 10.5) {
 				float swing = -sin(t * PI2) * arm_k * (1.0 - brace * 0.7);
 				swing += brace * 0.30 + blow * 0.12 * step(style, 2.5) + cheer * (0.9 + 0.2 * sin(time * 6.1 + id * 20.0));
-				swing += dead * (fall_a > 0.5 ? 2.5 : 0.35);
+				swing += dead * (fall_a > 0.5 ? 2.5 : 0.35) + panic * (2.3 + 0.45 * sin(time * 9.0 + id * 40.0)) + air * 0.8 * sin(time * 17.0 + id * 30.0);
 				joint(v, n, vec3(0.0, 1.37, 0.0), swing * w1);
 			} else if (limb < 11.5) {
 				// the weapon arm swings against the other one (held closer), unless it strikes
@@ -250,6 +253,7 @@ void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float t
 					a -= 0.80 * smoothstep(0.12, 0.32, p) * (1.0 - smoothstep(0.62, 0.92, p));
 				}
 				a += cheer * (1.7 + 0.3 * sin(time * 7.0 + id * 40.0));
+				a += panic * (hash1(id + 2.0) > 0.4 ? 2.0 + 0.4 * sin(time * 8.0 + id * 20.0) : 0.5) + air * 0.8 * sin(time * 15.0 + id * 50.0);
 				a += dead * (fall_a > 0.45 ? 1.55 : -1.40);   // the weapon lies along the ground
 				joint(v, n, vec3(0.0, 1.37, 0.0), a * w1);
 			}

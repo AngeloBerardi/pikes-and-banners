@@ -428,7 +428,20 @@ func _item_title(id: String) -> String:
 		stars += "*"
 	return L.t(it.get("n", id)) + "  " + stars
 
+## men rise in rank: the book says so, and the screen gives them their moment
+func _promote(t: String, tt: String, n: int) -> void:
+	var count := func() -> int:
+		return (c.me()["regs"] as Array).filter(func(r): return r["type"] == tt).reduce(func(acc, r): return acc + int(r["men"]), 0)
+	var had: int = count.call()
+	_say(Truppe.promote(c, t, tt, n))
+	var up: int = count.call() - had
+	if up > 0 and not Game.tool_mode:
+		Honour.promoted(self, t, tt, up)
+
 func _item_glyph(id: String) -> String:
+	return item_glyph(id)
+
+static func item_glyph(id: String) -> String:
 	match Armeria.item(id).get("k", ""):
 		"spada", "ascia", "mazza", "spadone": return "sword"
 		"lancia", "alabarda": return "spear"
@@ -525,7 +538,7 @@ func _truppe(body: Control) -> void:
 				var each := Truppe.cost_each(c, t, tt)
 				var label := L.t("%s  ×%d  ·  %d") % [L.unit_name(tt), rd2, each * rd2] if open else L.t("%s  ·  bloccato") % L.unit_name(tt)
 				var ub := UI.with_icon(UI.button(label, func():
-					_say(Truppe.promote(c, t, tt, 999))
+					_promote(t, tt, 999)
 					_refresh(), 0, 42), Glyph.for_unit(tt), 24)
 				ub.add_theme_font_size_override("font_size", 15)
 				ub.disabled = not open or rd2 <= 0 or c.gold < each * maxi(1, rd2)

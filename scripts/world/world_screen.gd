@@ -890,7 +890,19 @@ func _on_alarm(tid: int) -> void:
 		follow = true))
 	v.add_child(UI.button(L.t("Lascia che si difendano"), _close))
 
+## a new level is told once, when nothing else is on the screen
+func _tell_level() -> void:
+	var lvl := int(c.hero["lvl"])
+	var told := int(c.deeds.get("lvl_told", -1))
+	if told == lvl:
+		return
+	c.deeds["lvl_told"] = lvl
+	if told > 0 and lvl > told and not Game.tool_mode:
+		Honour.level(self, c)
+
 func _process(delta: float) -> void:
+	if modal == null:
+		_tell_level()
 	if c.alarm >= 0 and modal == null:
 		var at := c.alarm
 		c.alarm = -1
@@ -1918,6 +1930,7 @@ func _close() -> void:
 		view.queue_free()
 		view = null
 		view_key = ""
+	_side_was = ""
 
 ## the 3D view of a place, kept while you move between its pages
 func _show_view(key: String, spec: Dictionary) -> void:
@@ -1926,6 +1939,13 @@ func _show_view(key: String, spec: Dictionary) -> void:
 	if view:
 		view.queue_free()
 	view = Vista.new()
+	spec["arrive"] = not Game.tool_mode
+	if columns:
+		# those who ride with you come in behind you, and it is they who sit in the camp
+		var mine := columns.roster(c.me()).filter(func(m): return m[0] != "cart")
+		if spec["arrive"]:
+			spec["company"] = mine.slice(0, 14)
+		spec["mates"] = mine.filter(func(m): return m[0] != "hero").map(func(m): return m[0])
 	view.setup(spec)
 	view_key = key
 	add_child(view)
@@ -2062,6 +2082,7 @@ var town_side := 0          # the open face of the city menu: 0 people, 1 trades
 var town_seen := -1
 
 ## the screen of a place: its 3D view, your strip on top, the menu down the left side
+var _side_was := ""
 func _side_modal(title: String, sub: String, crest := "", crest_col := UI.BRASS, tid := -1) -> VBoxContainer:
 	_drop()
 	if tid >= 0:
@@ -2102,7 +2123,10 @@ func _side_modal(title: String, sub: String, crest := "", crest_col := UI.BRASS,
 	p.offset_top = TopBar.H
 	p.offset_right = SIDE_W
 	modal.add_child(p)
-	UI.slide_in(p, Vector2(-100, 0), 0.0, 0.25)
+	if _side_was != title:
+		# only when you come in: a page rebuilt after a choice must not jump
+		_side_was = title
+		UI.slide_in(p, Vector2(-100, 0), 0.0, 0.25)
 	var outer := UI.vbox(8)
 	p.add_child(outer)
 	var head := UI.hbox(12)
@@ -2301,7 +2325,9 @@ func _open_town(tid: int, tab := "menu") -> void:
 		return
 	var own: bool = t["f"] == "player"
 	_town_view(tid)
-	var v := _modal(t["name"] + "  ·  " + L.t(TOWN_PAGES.get(tab, "")), 1100.0 if tab == "mercato" else 780.0, true)
+	# recruiting stays to one side: the camp the new men run to is in sight
+	var muster: bool = tab in ["notabili", "reclute"]
+	var v := _modal(t["name"] + "  ·  " + L.t(TOWN_PAGES.get(tab, "")), 1100.0 if tab == "mercato" else (680.0 if muster else 780.0), true, muster)
 	if TradeUI.handles(tab):
 		TradeUI.page(self, v, tid, tab)
 		v.add_child(UI.button(L.t("Indietro"), func(): _open_town(tid, "menu"), 0, 50))
@@ -2853,14 +2879,44 @@ func _loot_panel() -> void:
 	var items: Array = c.last_loot
 	c.last_loot = []
 	var v := _modal(L.t("Dopo la battaglia"), 640)
-	v.add_child(UI.label(Game.note_text(c.chron[-1]), 20, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER))
+	var told := UI.wrap(Game.note_text(c.chron[-1]), 20, UI.PARCH)
+	told.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(told)
 	v.add_child(UI.section(L.t("Raccolto sul campo, ora nelle salmerie")))
 	var count := {}
 	for id in items:
 		count[id] = int(count.get(id, 0)) + 1
+	# laid out one after the other, as they are brought to you
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	v.add_child(grid)
+	var k := 0
 	for id in count:
 		var it := Armeria.item(id)
-		_row(v, "bag", "%s  x%d  ·  %s" % [L.t(it.get("n", id)), int(count[id]), L.t(Armeria.stat_line(id))], "", func(): pass)
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", Ornate.card("normal", 8))
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var row := UI.hbox(10)
+		card.add_child(row)
+		row.add_child(UI.medal(Libro.item_glyph(id), 52, UI.BRASS, Color(0.22, 0.17, 0.11)))
+		var words := UI.vbox(0)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(words)
+		var nm := UI.label(L.t(it.get("n", id)) + ("  x%d" % int(count[id]) if int(count[id]) > 1 else ""), 18, UI.PARCH)
+		nm.clip_text = true
+		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		words.add_child(nm)
+		words.add_child(UI.wrap(L.t(Armeria.stat_line(id)), 13, UI.MUTED))
+		grid.add_child(card)
+		UI.pop_in(card, 0.25 + k * 0.16)
+		if k < 6:
+			var tw := card.create_tween()
+			tw.tween_interval(0.3 + k * 0.16)
+			tw.tween_callback(func(): Sfx.play("coin", 0.45))
+		k += 1
 	var h := UI.hbox(10)
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(UI.button(L.t("Apri l'inventario"), func(): open_book("inventario"), 260, 54))
@@ -3002,6 +3058,18 @@ func _lords_here(tid: int) -> Array:
 				out.append(h)
 	return out.slice(0, 6)
 
+## the models of the men who would join now, a few for each lot
+func _new_faces(home: String) -> Array:
+	var out: Array = []
+	for n in Borghi.notables_at(c, home):
+		var open := Borghi.open_slots(c, n)
+		for k in mini(open, (n["slots"] as Array).size()):
+			var slot: Dictionary = n["slots"][k]
+			if not slot.is_empty():
+				for q in clampi(int(slot["men"]) / 2, 1, 3):
+					out.append(String(DB.unit(slot["type"])["mesh"]))
+	return out
+
 func _notables_page(v: VBoxContainer, home: String, back: Callable) -> void:
 	var list := Borghi.notables_at(c, home)
 	if list.is_empty():
@@ -3009,8 +3077,11 @@ func _notables_page(v: VBoxContainer, home: String, back: Callable) -> void:
 	var could := Borghi.recruit_all(c, home, false)
 	if int(could["men"]) > 0:
 		v.add_child(UI.with_icon(UI.primary(L.t("Arruola tutti: %d uomini, %d fiorini") % [int(could["men"]), int(could["cost"])], func():
+			var kinds := _new_faces(home)
 			var got := Borghi.recruit_all(c, home, true)
-			Sfx.play("drum", 0.7)
+			Sfx.play("cheer", 0.6)
+			if view and view.life:
+				view.life.join(kinds.slice(0, 10))
 			_toast(L.t("%d uomini si uniscono alla compagnia.") % int(got["men"]))
 			Ambizioni.check(c)
 			back.call(), 0, 56), "people", 30))
@@ -3046,7 +3117,11 @@ func _notables_page(v: VBoxContainer, home: String, back: Callable) -> void:
 					b.text = "%s\n%s" % [L.unit_name(slot["type"]), L.t("chiuso")]
 			b.pressed.connect(func():
 				Sfx.play("click")
+				var kinds := [String(DB.unit(slot["type"])["mesh"])]
+				var had := c.men(c.me())
 				_say(Borghi.recruit(c, nid, kk))
+				if view and view.life and c.men(c.me()) > had:
+					view.life.join(kinds + kinds)
 				back.call())
 			sh.add_child(b)
 		if open < 6:

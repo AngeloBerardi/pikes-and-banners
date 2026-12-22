@@ -117,9 +117,9 @@ func _ready() -> void:
 	Settings.crumb("interfaccia costruita")
 	RenderingServer.frame_post_draw.connect(_frame_drawn)
 	RenderingServer.frame_pre_draw.connect(_frame_start)
+	dist = _home_dist()
 	pivot = _home()
 	yaw = 0.0
-	dist = HOME_DIST
 	ov_back = {"p": pivot, "d": dist}
 	if sim.siege and sim.def_side == 0:
 		# from inside the town, looking out over our own walls
@@ -137,11 +137,41 @@ func _ready() -> void:
 	elif cfg.get("first", false):
 		Lessons.first(self)
 
-## where the view opens: the whole of your zone in the free part of the screen, between the top bar and
-## the cards (it used to look at the middle of the field, with your men behind the cards)
+## where the view opens: your men in the free part of the screen, between the top bar, the orders on the
+## left and the cards. As near as the size of the army allows: a company of thirty is seen in the face,
+## a host fills the same frame from higher up (from 185 metres thirty men were thirty dots)
 const HOME_DIST := 185.0
+const NEAR_DIST := 44.0
+
+## the ground your platoons stand on
+func _host() -> Rect2:
+	var box := Rect2()
+	var first := true
+	for r in sim.regs:
+		if r.side != 0 or r.ally or r.alive <= 0:
+			continue
+		var half := maxf(r.front_width() * 0.5, 1.5)
+		var one := Rect2(r.pos - Vector2(half, 1.0), Vector2(half * 2.0, r.depth() + 2.0))
+		box = one if first else box.merge(one)
+		first = false
+	return box if not first else sim.deploy_zone(0)
+
+func _home_dist() -> float:
+	var box := _host()
+	var aspect := 1.78
+	if is_inside_tree():
+		var s := get_viewport_rect().size
+		aspect = s.x / maxf(1.0, s.y)
+	# the orders and the margins take almost half of the width; the depth is seen foreshortened
+	var wide := box.size.x / (2.0 * tan(deg_to_rad(20.0)) * aspect * 0.52)
+	var deep := box.size.y * 0.6 / (2.0 * tan(deg_to_rad(20.0)) * 0.42)
+	return clampf(maxf(wide, deep) + 8.0, NEAR_DIST, HOME_DIST)
+
 func _home() -> Vector3:
-	return Vector3(sim.W * 0.5, 0, sim.deploy_zone(0).get_center().y + 3.0)
+	var box := _host()
+	var d := _home_dist()
+	# a little to the left and towards us: the orders cover the left side, the cards the bottom
+	return Vector3(box.get_center().x - d * 0.09, 0, box.get_center().y + d * 0.05)
 
 func _exit_tree() -> void:
 	Sfx.music("")
@@ -355,6 +385,7 @@ func _keys_pan(delta: float) -> void:
 		return
 	flying = false
 	ov_on = false
+	hands_t = 0.0
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 	var rt := Vector3(cos(yaw), 0, -sin(yaw))
 	pivot += (rt * v.x - fwd * v.y) * delta * dist * 0.9
@@ -381,6 +412,9 @@ func _process(delta: float) -> void:
 	drama_t = maxf(0.0, drama_t - delta)
 	moment_cd = maxf(0.0, moment_cd - delta)
 	_keys_pan(delta)
+	_peek(delta)
+	if ended and end_panel == null:
+		yaw += delta * 0.16
 	if flying:
 		var k := 1.0 - exp(-delta * 5.0)
 		pivot = pivot.lerp(goal_pivot, k)
@@ -441,6 +475,78 @@ func _moment(kind: String, title: String, line: String, tint: Color, glyph := ""
 	if slow and Settings.drama and not paused:
 		drama_t = 1.2
 
+## the eye goes in among the men for a moment, then back where it was; never while a finger is on the
+## field, never if the player has just moved the view himself
+var peek_t := 0.0               # real seconds before the eye goes back
+var peek_back := {}
+var hands_t := 9.0              # real seconds since the player last touched the field
+
+func _look_at_fight(at: Vector2, secs: float) -> void:
+	if not Settings.drama or Settings.lean_battle or sim.direct or paused or hands_t < 2.0 or not touches.is_empty() or peek_t > 0.0 or ov_on:
+		return
+	if sim.siege or Game.tool_mode:
+		return
+	var close := clampf(dist * 0.55, 24.0, 44.0)
+	if dist < close * 1.25:
+		return
+	peek_back = {"p": pivot, "d": dist}
+	peek_t = secs
+	_fly_to(Vector3(at.x, 0, at.y + 2.0), close)
+
+func _peek(delta: float) -> void:
+	hands_t += delta
+	if not touches.is_empty():
+		hands_t = 0.0
+	if peek_t <= 0.0:
+		return
+	if hands_t < 0.1:
+		peek_t = 0.0            # he took the view back: it is his
+		return
+	peek_t -= delta
+	if peek_t <= 0.0 and end_panel == null and not ended:
+		_fly_to(peek_back["p"], peek_back["d"])
+
+## the field is decided: a last look at those who hold it, then the reckoning. A tap goes straight there
+var ended := false
+
+func _finale() -> void:
+	ended = true
+	var won := sim.winner == 0
+	Sfx.play("cheer" if won else "drum", 1.0)
+	if Settings.lean_battle or Game.tool_mode:
+		_show_end()
+		return
+	if sim.direct:
+		_set_direct(false)
+	sel.clear()
+	var best: Regiment = null
+	for r in sim.regs:
+		if r.side == sim.winner and r.is_active() and not r.captain and r.machine == "" and (best == null or r.alive > best.alive):
+			best = r
+	for w in [tray, quick, minimap, foe_box, start_btn]:
+		if w:
+			var tw: Tween = (w as Control).create_tween()
+			tw.tween_property(w, "modulate:a", 0.0, 0.3)
+	drama_t = 0.0
+	peek_t = 0.0
+	if best:
+		var c := view.centroid(best)
+		_fly_to(Vector3(c.x, 0, c.y), 21.0)
+	var skip := Control.new()
+	skip.set_anchors_preset(Control.PRESET_FULL_RECT)
+	skip.gui_input.connect(func(e: InputEvent):
+		if e is InputEventScreenTouch and e.pressed or e is InputEventMouseButton and e.pressed:
+			_show_end()
+			skip.queue_free())
+	add_child(skip)
+	if moment:
+		moment.show_moment(L.t("Vittoria!") if won else L.t("Sconfitta"), L.t("Il campo è vostro") if won else L.t("Il campo è del nemico"), UI.BRASS if won else UI.RED.lightened(0.2), "flag" if won else "skull")
+	get_tree().create_timer(3.4 if won else 2.4).timeout.connect(func():
+		if is_instance_valid(self) and is_inside_tree():
+			_show_end()
+			if is_instance_valid(skip):
+				skip.queue_free())
+
 ## a notice at most once every few seconds for the same kind of thing
 func _say(kind: String, text: String, every := 60) -> void:
 	if sim.tick - int(said.get(kind, -1000)) >= every:
@@ -457,7 +563,14 @@ func _on_event(kind: String, d: Dictionary) -> void:
 			if sim.regs[d["reg"]].pos.distance_to(Vector2(pivot.x, pivot.z)) < dist * 1.5:
 				Sfx.play("volley", 0.6)
 		"charge":
-			if sim.regs[d["reg"]].side == 0:
+			var who: Regiment = sim.regs[d["reg"]]
+			var on: Regiment = sim.regs[int(d.get("on", d["reg"]))]
+			var hard: bool = d.get("shock", false)
+			view.shock(who, on, hard)
+			Sfx.play("charge", 1.0 if hard else 0.6)
+			if hard and who.kind() == "cav":
+				_look_at_fight(who.pos.lerp(on.pos, 0.6), 1.5)
+			if who.side == 0:
 				Sfx.play("horn", 0.7)
 				_moment("charge", L.t("Carica!"), L.unit_name(sim.regs[d["reg"]].type), UI.BRASS, "charge", false, 6.0)
 		"flank":
@@ -537,7 +650,7 @@ func _on_event(kind: String, d: Dictionary) -> void:
 			Sfx.play("clang", 1.0)
 			_say("parry", L.t("Parata!"), 15)
 		"over":
-			_show_end()
+			_finale()
 
 # ---------------------------------------------------------------- hud
 func _build_hud() -> void:
@@ -1204,6 +1317,8 @@ func _hud_update(delta: float) -> void:
 			if r.engaged and r.fight_t > 0 and not r.is_ranged() and not r.captain:
 				clashed = true
 				_moment("clash", L.t("Lo scontro!"), L.t("Le prime file sono alle mani"), UI.BRASS, "swords", true)
+				Sfx.play("charge", 0.7)
+				_look_at_fight(r.pos, 1.6)
 				break
 	for pg in pings:
 		pg["t"] = float(pg["t"]) + delta
@@ -1286,7 +1401,8 @@ func _start() -> void:
 		n += 1
 	if n > 0 and not sim.siege:
 		ov_on = false
-		_fly_to(Vector3(c.x / n, 0, c.y / n - 10.0), 105.0)
+		var near := clampf(_home_dist() * 0.85, 38.0, 105.0)
+		_fly_to(Vector3(c.x / n - near * 0.06, 0, c.y / n - near * 0.1), near)
 	Sfx.play("horn", 1.0)
 	if sim.obj.x >= 0.0:
 		_moment("start", L.t("Avanti!"), L.t("Prendete il colle al centro: chi lo tiene toglie il coraggio al nemico"), UI.BRASS, "flag")
@@ -1560,6 +1676,7 @@ func _on_field_input(e: InputEvent) -> void:
 	Settings.stage("tocco sul campo")
 	var pc := _pc()
 	if e is InputEventMouseButton:
+		hands_t = 0.0
 		var mb := e as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			flying = false
@@ -1937,7 +2054,7 @@ func _center_on_sel() -> void:
 func _toggle_overview() -> void:
 	if ov_on:
 		ov_on = false
-		_fly_to(ov_back.get("p", _home()), float(ov_back.get("d", 105.0)))
+		_fly_to(ov_back.get("p", _home()), float(ov_back.get("d", _home_dist())))
 	else:
 		ov_back = {"p": pivot, "d": dist}
 		ov_on = true

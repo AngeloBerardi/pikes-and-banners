@@ -55,6 +55,10 @@ func _ready() -> void:
 			add_child(load("res://scripts/tools/fingers.gd").new())
 		if a == "--playtest" or a.begins_with("--playtest="):
 			add_child(load("res://scripts/tools/playtest.gd").new())
+		if a.begins_with("--action="):
+			var lx: Node = load("res://scripts/tools/look_action.gd").new()
+			lx.out = a.substr(9)
+			add_child(lx)
 		if a.begins_with("--hud="):
 			var lh: Node = load("res://scripts/tools/look_hud.gd").new()
 			lh.out = a.substr(6)
@@ -67,6 +71,15 @@ func _ready() -> void:
 			add_child(u)
 
 func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST:
+			Game.leaving()
+		NOTIFICATION_APPLICATION_RESUMED:
+			Game.returning()
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			# in a browser this is the only word that comes before the page is closed
+			if OS.has_feature("web") and Game.campaign and Game.where == "world":
+				Game.save_campaign()
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		if Game.screen and Game.screen.has_method("back"):
 			Game.screen.back()
