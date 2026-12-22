@@ -8,9 +8,6 @@ extends Control
 
 const SEASON_ICON := {"Primavera": "spring", "Estate": "summer", "Autunno": "autumn", "Inverno": "winter"}
 const WEATHER_ICON := {"Sereno": "sun", "Nuvoloso": "cloud", "Pioggia": "rain", "Nebbia": "fog", "Neve": "snow"}
-const DOCK := [["portrait", "Personaggio", "personaggio"], ["bag", "Inventario", "inventario"], ["troops", "Truppe", "truppe"],
-	["seal", "Missioni", "missioni"], ["scales", "Mercante", "mercante"], ["clan", "Clan", "clan"], ["castle", "Regno", "regno"], ["tome", "Enciclopedia", "enciclopedia"]]
-
 var ws: Node
 var c: Campaign
 var crest: Medal
@@ -21,6 +18,7 @@ var dial: DayDial
 var time_btns: Array = []
 var camp_btn: Button
 var eye_btn: Button
+var centre_btn: Button
 var pace_lbl: Label           # says when the clock runs slow because the eye is close
 var minimap: MiniMap
 var dock: HBoxContainer
@@ -216,12 +214,13 @@ func _map() -> void:
 	add_child(col)
 	col.add_child(UI.icon_button("gear", ws._menu, 52, L.t("Menu")))
 	col.add_child(UI.icon_button("map", ws.open_atlas, 52, L.t("Atlante")))
-	col.add_child(UI.icon_button("target", func():
+	centre_btn = UI.icon_button("target", func():
 		ws.follow = true
 		var m := c.me()
-		ws.pivot = Vector3(m["x"], 0, m["y"]), 52, L.t("Centra")))
+		ws.pivot = Vector3(m["x"], 0, m["y"]), 52, L.t("Centra"))
 	eye_btn = UI.icon_button("eye", func(): ws.look_close(), 52, L.t("Guarda da vicino"))
 	col.add_child(eye_btn)
+	col.add_child(centre_btn)          # only when the eye has wandered off
 	UI.slide_in(minimap, Vector2(60, 0), 0.12)
 	blockers.append(minimap)
 	blockers.append(col)
@@ -236,41 +235,54 @@ func _dock() -> void:
 	plate.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	plate.offset_bottom = -2
 	add_child(plate)
-	dock = UI.hbox(4)
+	dock = UI.hbox(6)
 	plate.add_child(dock)
-	for it in DOCK:
-		var key: String = it[2]
+	_dock_fill()
+	UI.slide_in(plate, Vector2(0, 90), 0.15, 0.45)
+	blockers.append(plate)
+
+## a medallion for each open book; one that opens later lands with a bounce
+func _dock_fill() -> void:
+	for it in Libro.BOOKS:
+		var key: String = it[0]
+		if dock_medals.has(key) or not Aperture.open(c, key):
+			continue
+		var late := not dock_medals.is_empty() and _dock_ready
 		var b := Button.new()
 		b.flat = true
-		b.custom_minimum_size = Vector2(86, 84)
+		b.custom_minimum_size = Vector2(112, 92)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(func():
 			Sfx.play("click")
-			ws.open_book(key))
+			ws.open_book(it[3][0][0], it[3][0][1]))
 		UI.juice(b)
 		var v := UI.vbox(0)
 		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(v)
-		var md := UI.medal(it[0], 58, UI.BRASS, Color(0.2, 0.15, 0.1)) as Medal
+		var md := UI.medal(it[1], 60, UI.BRASS, Color(0.2, 0.15, 0.1)) as Medal
 		md.icon_scale = 0.72
 		md.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(md)
-		var l := UI.label(L.t(it[1]), 13, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
+		var l := UI.label(L.t(it[2]), 15, UI.PARCH, HORIZONTAL_ALIGNMENT_CENTER)
 		l.add_theme_constant_override("outline_size", 3)
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(l)
 		dock.add_child(b)
 		dock_medals[key] = md
-	UI.slide_in(plate, Vector2(0, 90), 0.15, 0.45)
-	blockers.append(plate)
+		if late:
+			UI.pop_in(b)
+			UI.pulse(md, 0.12, 1.1)
+	_dock_ready = true
 
-## badges on the dock: perks to spend, men to promote, quests, trade orders
+var _dock_ready := false
+
+## marks on the dock: talents to spend, men to promote, trade orders
 func dock_badges() -> void:
-	var perks := Capitano.points(c)
-	var promo := Truppe.waiting(c)
-	var want := {"personaggio": perks, "truppe": promo, "missioni": c.quests.size(), "mercante": Commercio.taken_orders(c).size()}
+	_dock_fill()
+	res["inf"]["box"].visible = c.influence > 0 or Aperture.open(c, "dominio")
+	var want := Libro.badges(c)
 	for k in dock_medals:
 		var md: Medal = dock_medals[k]
 		var n := int(want.get(k, 0))
@@ -577,6 +589,7 @@ func refresh(delta: float, instant := false) -> void:
 	if pace_lbl.text != slow:
 		pace_lbl.text = slow
 	eye_btn.modulate = Color(1.25, 1.1, 0.8) if ws.dist < 16.0 else Color(1, 1, 1, 1)
+	centre_btn.visible = not ws.follow
 	dial.queue_redraw()
 	minimap.queue_redraw()
 	_dest_update()

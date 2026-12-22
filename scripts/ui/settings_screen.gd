@@ -33,6 +33,10 @@ func _ready() -> void:
 			Settings.controls = ck
 			Game.goto("settings"), Settings.controls == ck, 150, 48))
 	v.add_child(ch)
+	_toggle(L.t("Menu completi dal primo giorno"), Settings.all_menus, func(x):
+		Settings.all_menus = x
+		Aperture.all = x)
+	v.add_child(UI.wrap(L.t("Spento: luoghi e libri si aprono uno alla volta, quando servono."), 16, UI.MUTED))
 	var lh := UI.hbox(8)
 	lh.add_child(UI.label(L.t("Linea di battaglia (tocco)"), 22))
 	var ls := Control.new()

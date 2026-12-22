@@ -22,10 +22,11 @@ static func town_entries(w: Node, v: VBoxContainer, tid: int) -> void:
 	Commercio.record(c, t)
 	var here := Commercio.orders_at(c, tid).size()
 	var due := Commercio.taken_orders(c).filter(func(o): return int(o["to"]) == tid).size()
-	w._entry(v, "scales", L.t("Gilda"), L.t("Commesse: %d  ·  da consegnare: %d") % [here, due], func(): w._open_town(tid, "gilda"))
-	if t.get("bank", false):
+	if Aperture.open(c, "gilda"):
+		w._entry(v, "scales", L.t("Gilda"), L.t("Commesse: %d  ·  da consegnare: %d") % [here, due], func(): w._open_town(tid, "gilda"))
+	if t.get("bank", false) and Aperture.open(c, "banco"):
 		w._entry(v, "bank", L.t("Banco"), L.t("Conto %d  ·  debito %d") % [int(c.bank.get("dep", 0)), int(c.bank.get("loan", 0))], func(): w._open_town(tid, "banco"))
-	if t.get("port", false):
+	if t.get("port", false) and Aperture.open(c, "porto"):
 		w._entry(v, "ship", L.t("Porto"), L.t("Mare chiuso") if Eventi.sea_closed(c) else L.t("Navi per %d porti") % (Strade.ports(c).size() - 1), func(): w._open_town(tid, "porto"))
 	if Commercio.can_store(c, t):
 		var box: Dictionary = c.stored.get(str(tid), {})
@@ -34,9 +35,10 @@ static func town_entries(w: Node, v: VBoxContainer, tid: int) -> void:
 			n += int(box[g])
 		w._entry(v, "chest", L.t("Magazzino"), L.t("%d merci custodite") % n, func(): w._open_town(tid, "magazzino"))
 	else:
-		w._entry(v, "key", L.t("Fondaco"), L.t("Magazzino: %d fiorini") % Commercio.FONDACO_COST, func():
-			w._say(Commercio.buy_fondaco(c, t))
-			w._open_town(tid), c.gold >= Commercio.FONDACO_COST)
+		if Aperture.open(c, "fondaco"):
+			w._entry(v, "key", L.t("Fondaco"), L.t("Magazzino: %d fiorini") % Commercio.FONDACO_COST, func():
+				w._say(Commercio.buy_fondaco(c, t))
+				w._open_town(tid), c.gold >= Commercio.FONDACO_COST)
 	for n2 in c.news:
 		if int(n2.get("town", -1)) == tid:
 			v.add_child(UI.chip(Eventi.describe(c, n2, L.t), UI.BRASS, 14))

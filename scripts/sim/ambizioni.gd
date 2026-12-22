@@ -18,7 +18,7 @@ const STEPS := {
 	"passi": [
 		{"title": "Sangue sulla strada", "text": "Battete una banda di briganti.", "stat": "bandit_wins", "goal": 1, "gold": 60, "renown": 3},
 		{"title": "Una vera compagnia", "text": "Portate la compagnia a 32 uomini: volontari nei villaggi e dai notabili delle città.", "stat": "men", "goal": 32, "gold": 150, "renown": 2},
-		{"title": "Uomini fatti", "text": "Promuovete cinque uomini: si fa dalla pagina Truppe, quando hanno esperienza.", "stat": "promoted", "goal": 5, "gold": 200, "renown": 4},
+		{"title": "Uomini fatti", "text": "Promuovete cinque uomini: si fa dal libro Compagnia, quando hanno esperienza.", "stat": "promoted", "goal": 5, "gold": 200, "renown": 4},
 		{"title": "Soldo di condotta", "text": "Firmate una condotta con un regno: lo trovate nella rocca delle sue città.", "stat": "contracts", "goal": 1, "gold": 300, "renown": 8},
 		{"title": "La parola data", "text": "Portate a termine un incarico preso in bacheca o da un signore.", "stat": "quests", "goal": 1, "gold": 200, "renown": 5},
 		{"title": "Il primo affare", "text": "Guadagnate 200 fiorini rivendendo merci: al mercato, scheda Compra, cercate il guadagno in verde.", "stat": "trade", "goal": 200, "gold": 100, "renown": 2},
@@ -87,6 +87,7 @@ static func done(c: Campaign, s: Dictionary) -> bool:
 
 ## grant what has been reached
 static func check(c: Campaign) -> void:
+	Aperture.check(c)
 	for path in ORDER:
 		var steps: Array = STEPS[path]
 		var i := step_of(c, path)

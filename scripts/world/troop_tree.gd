@@ -178,7 +178,7 @@ static func build(book: Libro, body: Control) -> void:
 			elif not layout(key).has(book.sel_unit):
 				book.sel_unit = "recruit" if BRANCHES.has(key) else String(layout(key).keys()[0])
 			book._refresh(), key == branch, "", 0, 44, 13)))
-	book.troop_tabs(v, "albero", "", tabs)
+	v.add_child(tabs)
 	if branch == "glorie":
 		_glories(book, v)
 	else:

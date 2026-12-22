@@ -2054,8 +2054,8 @@ func _say(t: String) -> void:
 	else:
 		Sfx.play("drum", 0.4)
 
-const TOWN_PAGES := {"reclute": "Reclutamento", "mercato": "Mercato", "bottega": "Bottega", "incarichi": "Bacheca", "condotta": "Condotta",
-	"prigionieri": "Mercante di riscatti", "torneo": "Arena", "feudo": "Governo del feudo", "festa": "Festa", "taverna": "Taverna", "rocca": "Rocca", "notabili": "Notabili", "signori": "Signori presenti",
+const TOWN_PAGES := {"reclute": "Reclutamento", "mercato": "Mercato", "bottega": "Bottega", "incarichi": "Incarichi", "condotta": "Condotta",
+	"prigionieri": "Mercante di riscatti", "torneo": "Arena", "feudo": "Governo del feudo", "festa": "Festa", "taverna": "Taverna", "rocca": "Rocca", "notabili": "Recluta", "signori": "Signori presenti",
 	"gilda": "Gilda dei mercanti", "banco": "Banco", "porto": "Porto", "magazzino": "Magazzino"}
 const SIDE_W := 500.0
 var town_side := 0          # the open face of the city menu: 0 people, 1 trades
@@ -2086,9 +2086,12 @@ func _side_modal(title: String, sub: String, crest := "", crest_col := UI.BRASS,
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(sp)
-	for t in [["personaggio", "Capitano"], ["inventario", "Inventario"], ["truppe", "Truppe"], ["clan", "Clan"], ["missioni", "Missioni"]]:
-		var key: String = t[0]
-		top.add_child(UI.tab_button(L.t(t[1]), func(): open_book(key, "", tid if key == "inventario" else -1), false, "", 0, 50, 13))
+	var marks := Libro.badges(c)
+	for bk in Libro.BOOKS:
+		if not Aperture.open(c, bk[0]):
+			continue
+		var pg: Array = bk[3][0]
+		top.add_child(UI.with_icon(UI.tab_button(L.t(bk[2]), func(): open_book(pg[0], pg[1]), false, str(marks.get(bk[0], "")), 0, 50, 14), bk[1], 24))
 	top.add_child(TopBar.close_button(func():
 		Game.save_campaign()
 		_close()))
@@ -2211,16 +2214,17 @@ func _town_menu(tid: int) -> void:
 	if Eventi.plague_at(c, t) and int(t.get("pl_day", -1)) != c.day():
 		t["pl_day"] = c.day()
 		_toast(L.t(Eventi.on_enter(c, t)))
-	# a city has two faces, its people and its trades; a castle has only the first
+	# a city has two faces: what a captain needs every time, and, once he trades, his affairs
 	if tid != town_seen:
 		town_seen = tid
 		town_side = 0
-	var side := 0 if castle else town_side
+	var trades: bool = not castle and ["gilda", "botteghe", "banco", "fondaco", "porto"].any(func(d): return Aperture.open(c, d))
+	var side := town_side if trades else 0
 	Pager.tag(v, str(side))          # the other face of the city starts from its first page
 	var nots := Borghi.notables_at(c, "t%d" % tid)
 	var favs := nots.filter(func(n): return not (n["issue"] as Dictionary).is_empty()).size()
 	var wanted := _bands_near(tid).size()
-	if not castle:
+	if trades:
 		var due := Commercio.taken_orders(c).filter(func(o): return int(o["to"]) == tid).size()
 		var row := UI.hbox(8)
 		for k in 2:
@@ -2238,28 +2242,36 @@ func _town_menu(tid: int) -> void:
 		if castle:
 			_entry(v, "people", L.t("Recluta"), L.t("Volontari: %d tipi") % t["pool"].size(), func(): _open_town(tid, "reclute"))
 		else:
-			_entry(v, "people", L.t("Notabili"), L.t("Reclute e favori (%d)") % favs if favs > 0 else L.t("Reclute e favori"), func(): _open_town(tid, "notabili"))
+			var men: int = Borghi.recruit_all(c, "t%d" % tid, false)["men"]
+			_entry(v, "people", L.t("Recluta"), L.t("%d uomini pronti") % men if men > 0 else L.t("Notabili e favori"), func(): _open_town(tid, "notabili"))
+			_badge(_last_entry(v), favs)
+			_entry(v, "stall", L.t("Mercato"), L.t("Viveri e merci"), func(): _open_town(tid, "mercato"))
+			_entry(v, "scroll", L.t("Incarichi"), L.t("Lavori e taglie (%d)") % wanted if wanted > 0 else L.t("Lavori per voi"), func(): _open_town(tid, "incarichi"))
+			_entry(v, "cup", L.t("Taverna"), L.t("Mercenari e voci"), func(): _open_town(tid, "taverna"))
+		if Aperture.open(c, "palazzo"):
+			_entry(v, "castle", L.t("Rocca") if castle else L.t("Palazzo"), L.t("Condotte e incarichi"), func(): _open_town(tid, "rocca"))
+		if Aperture.open(c, "armaiolo"):
+			_entry(v, "anvil", L.t("Armaiolo"), L.t("Armi, cavalli, fucina"), func(): open_book("inventario", "bottega", tid))
 		var present := _lords_here(tid)
-		if not present.is_empty():
+		if not present.is_empty() and Aperture.open(c, "signori"):
 			_entry(v, "crown", L.t("Signori"), ", ".join(present.map(func(h): return str(h["name"]))), func(): _open_town(tid, "signori"))
 		if own:
 			_entry(v, "seal", L.t("Il feudo"), L.t("Tasse e cantieri"), func(): _open_town(tid, "feudo"))
-		if not castle:
-			_entry(v, "scroll", L.t("Bacheca"), L.t("Incarichi e taglie (%d)") % wanted if wanted > 0 else L.t("Incarichi"), func(): _open_town(tid, "incarichi"))
-			_entry(v, "cup", L.t("Taverna"), L.t("Mercenari e voci"), func(): _open_town(tid, "taverna"))
-		_entry(v, "castle", L.t("Rocca") if castle else L.t("Palazzo"), L.t("Condotte e incarichi"), func(): _open_town(tid, "rocca"))
-		if castle:
-			_entry(v, "anvil", L.t("Armaiolo"), L.t("Armi, cavalli, fucina"), func(): open_book("inventario", "", tid))
-		else:
+		if not castle and (Aperture.open(c, "arena") or int(t.get("tourney", 0)) >= c.day()):
 			_entry(v, "swords", L.t("Arena"), L.t("Torneo in corso!") if int(t.get("tourney", 0)) >= c.day() else L.t("Duelli di prova"), func(): _open_town(tid, "torneo"))
 		_entry(v, "hourglass", L.t("Aspetta"), L.t("Un giorno di riposo"), func():
 			c.advance(24.0)
 			c.morale = minf(100.0, c.morale + 3.0)
 			_open_town(tid))
+		var door := Aperture.next(c)
+		if not door.is_empty():
+			var hint := UI.hbox(8)
+			hint.add_child(UI.engraved("lock", 20))
+			hint.add_child(UI.wrap(L.t("Più avanti: %s. Per aprirlo, %s.") % [L.t(door[0]), L.t(door[1])], 15, UI.MUTED))
+			v.add_child(hint)
 	else:
-		_entry(v, "stall", L.t("Mercato"), L.t("Viveri e merci"), func(): _open_town(tid, "mercato"))
-		_entry(v, "anvil", L.t("Armaiolo"), L.t("Armi, cavalli, fucina"), func(): open_book("inventario", "", tid))
-		_entry(v, "tools", L.t("Botteghe"), L.t("Rendono ogni giorno"), func(): _open_town(tid, "bottega"))
+		if Aperture.open(c, "botteghe"):
+			_entry(v, "tools", L.t("Botteghe"), L.t("Rendono ogni giorno"), func(): _open_town(tid, "bottega"))
 		TradeUI.town_entries(self, v, tid)
 	_way_out(v, L.t("Esci dall'insediamento"), func():
 		Game.save_campaign()
@@ -2676,13 +2688,14 @@ func _village(v: VBoxContainer, sid: int, tab: String) -> void:
 	if gone > 0:
 		v.add_child(UI.wrap(L.t("Il villaggio è stato razziato: case bruciate, nessuno ha nulla da vendere. Si riprenderà fra %d giorni.") % gone, 17, UI.RED.lightened(0.3)))
 	# --- what you can do
+	var village_men: int = Borghi.recruit_all(c, home, false)["men"]
 	var nots := Borghi.notables_at(c, home)
 	var favs := nots.filter(func(n): return not (n["issue"] as Dictionary).is_empty()).size()
-	_entry(v, "stall", L.t("Mercato del villaggio"), L.t("Niente da vendere") if gone > 0 else L.t("%s a %d, viveri") % [L.t(Borghi.GOOD_NAME[st["prod"]]), pr], func(): _open_site(sid, "mercato"), gone == 0)
-	_entry(v, "people", L.t("Gente del villaggio"), L.t("Reclute e favori (%d)") % favs if favs > 0 else L.t("Reclute e favori"), func(): _open_site(sid, "gente"), gone == 0)
+	_entry(v, "stall", L.t("Mercato"), L.t("Niente da vendere") if gone > 0 else L.t("%s a %d, viveri") % [L.t(Borghi.GOOD_NAME[st["prod"]]), pr], func(): _open_site(sid, "mercato"), gone == 0)
+	_entry(v, "people", L.t("Recluta"), L.t("%d uomini pronti") % village_men if village_men > 0 else L.t("Notabili e favori"), func(): _open_site(sid, "gente"), gone == 0)
 	_badge(_last_entry(v), favs)
 	if gone == 0 and not own:
-		_entry(v, "hold", L.t("Prendi con la forza"), L.t("Viveri, merce e rancore"), func():
+		_entry(v, "hold", L.t("Requisisci"), L.t("Viveri, merce e rancore"), func():
 			_toast(L.t(Borghi.take_supplies(c, sid)))
 			_open_site(sid))
 	if gone == 0 and c.hostile_to_player(vf):
@@ -2993,6 +3006,14 @@ func _notables_page(v: VBoxContainer, home: String, back: Callable) -> void:
 	var list := Borghi.notables_at(c, home)
 	if list.is_empty():
 		v.add_child(UI.label(L.t("Nessuno di importante, qui."), 18, UI.MUTED))
+	var could := Borghi.recruit_all(c, home, false)
+	if int(could["men"]) > 0:
+		v.add_child(UI.with_icon(UI.primary(L.t("Arruola tutti: %d uomini, %d fiorini") % [int(could["men"]), int(could["cost"])], func():
+			var got := Borghi.recruit_all(c, home, true)
+			Sfx.play("drum", 0.7)
+			_toast(L.t("%d uomini si uniscono alla compagnia.") % int(got["men"]))
+			Ambizioni.check(c)
+			back.call(), 0, 56), "people", 30))
 	for n in list:
 		var nid: int = int(n["id"])
 		var card := UI.card(10, Color(0, 0, 0, 0.25))

@@ -5,6 +5,7 @@ import glob, re, sys
 STR = r'"((?:[^"\\]|\\.)*)"'
 # engines that hold sentences in tables, not in L.t(): their quoted texts with a space or a capital
 TABLES = ["scripts/sim/esordio.gd", "scripts/sim/meta.gd", "scripts/sim/ambizioni.gd", "scripts/sim/aperture.gd", "scripts/battle/lessons.gd"]
+NAMES = {"scripts/world/libro.gd": "BOOKS", "scripts/sim/aperture.gd": "DOORS"}      # tables whose every word is shown
 
 def keys(path):
     return set(re.findall(r'^\t' + STR + r':', open(path, encoding="utf8").read(), re.M))
@@ -20,6 +21,11 @@ for f in glob.glob("scripts/**/*.gd", recursive=True):
         seen.setdefault(m[1], f)
     for m in re.finditer(r'(?:_note|_toast|_say)\(' + STR, src):
         seen.setdefault(m[1], f)
+    if f in NAMES:
+        table = src[src.index("const " + NAMES[f]):]
+        for m in re.finditer(STR, table[:table.index("\n]" if f.endswith("libro.gd") else "\n}")]):
+            if re.match(r"[A-ZÈ]", m[1]) or " " in m[1]:
+                seen.setdefault(m[1], f)
     if f in TABLES:
         for m in re.finditer(r'"(?:title|text|say|desc|name|end|tale|why|what)": ' + STR, src):
             seen.setdefault(m[1], f)

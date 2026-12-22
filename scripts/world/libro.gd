@@ -1,10 +1,38 @@
 class_name Libro
 extends Control
 ## The captain's book: character, inventory, troops, quests, clan, realm and encyclopedia,
-## full screen over the campaign map with a tab bar on top. Built in code, rebuilt after every action.
+## full screen over the campaign map. Two levels and no more: four books on top, the pages of the
+## open one under them. Built in code, rebuilt after every action.
 
-const TABS := [["personaggio", "person", "Personaggio"], ["inventario", "bag", "Inventario"], ["truppe", "people", "Truppe"],
-	["missioni", "scroll", "Missioni"], ["mercante", "coin", "Mercante"], ["clan", "flag", "Clan"], ["regno", "castle", "Regno"], ["enciclopedia", "book", "Enciclopedia"]]
+## book, sign, name, [[tab, sub, name]]: every page of the captain's book is in this list
+const BOOKS := [
+	["capitano", "portrait", "Capitano", [["personaggio", "", "Talenti"], ["personaggio", "abilita", "Indole"], ["inventario", "salmerie", "Equipaggiamento"],
+		["missioni", "ambizioni", "Obiettivi"], ["missioni", "incarichi", "Incarichi e diario"], ["enciclopedia", "insediamenti", "Enciclopedia"]]],
+	["compagnia", "troops", "Compagnia", [["truppe", "", "La compagnia"], ["truppe", "albero", "Albero delle truppe"], ["truppe", "prigionieri", "Prigionieri"]]],
+	["affari", "scales", "Affari", [["mercante", "rotte", "Rotte"], ["mercante", "prezzi", "Prezzi"], ["mercante", "merci", "Merci"], ["mercante", "commesse", "Commesse"],
+		["mercante", "banco", "Banco"], ["mercante", "possedimenti", "Possedimenti"], ["mercante", "notizie", "Notizie"]]],
+	["dominio", "castle", "Dominio", [["clan", "clan", "Il clan"], ["clan", "feudi", "Feudi"], ["clan", "squadre", "Squadre"], ["clan", "condotta", "Rango"],
+		["regno", "regni", "Regni"], ["regno", "clan", "Clan del regno"], ["regno", "decisioni", "Decisioni"], ["regno", "politiche", "Politiche"], ["regno", "esercito", "Esercito"]]],
+]
+
+## the page of a book that shows this tab: its place in BOOKS, [book, page]
+static func place_of(p_tab: String, p_sub: String) -> Array:
+	var first := []
+	for bi in BOOKS.size():
+		for pi in BOOKS[bi][3].size():
+			var pg: Array = BOOKS[bi][3][pi]
+			if pg[0] == p_tab:
+				if pg[1] == p_sub:
+					return [bi, pi]
+				if first.is_empty():
+					first = [bi, pi]
+	return first if not first.is_empty() else [0, 0]
+
+## the pages worth showing: the affairs of a realm mean nothing to who serves none
+static func shown(c: Campaign, page: Array) -> bool:
+	if page[0] == "regno" and page[1] in ["clan", "decisioni", "politiche", "esercito"]:
+		return Aperture.all or Politica.my_realm(c) != ""
+	return true
 
 var c: Campaign
 var ws: Node
@@ -79,21 +107,37 @@ func _refresh() -> void:
 	# --- top strip: the captain, the chapters, the way out
 	var top := UI.hbox(5)
 	root.add_child(top)
-	top.add_child(TopBar.captain(c, 210))
-	for t in TABS:
-		var key: String = t[0]
-		var badge := ""
-		if key == "personaggio" and Capitano.points(c) > 0:
-			badge = "!"
-		if key == "truppe" and _promotable() > 0:
-			badge = str(_promotable())
-		var b := UI.tab_button(L.t(t[2]), func():
-			tab = key
-			sub = ""
-			_refresh(), key == tab, badge, 0, 54, 13)
+	top.add_child(TopBar.captain(c, 230))
+	var at := place_of(tab, sub)
+	var marks := badges(c)
+	for bi in BOOKS.size():
+		var bk: Array = BOOKS[bi]
+		if not Aperture.open(c, bk[0]) and bi != at[0]:
+			continue
+		var b := UI.with_icon(UI.tab_button(L.t(bk[2]), func():
+			go(bk[3][0][0], bk[3][0][1]), bi == at[0], str(marks.get(bk[0], "")), 0, 54, 17), bk[1], 28)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(b)
 	top.add_child(TopBar.close_button(func(): ws.close_book()))
+	# --- the pages of the open book
+	var pages := UI.hbox(5)
+	root.add_child(pages)
+	for pi in BOOKS[at[0]][3].size():
+		var pg: Array = BOOKS[at[0]][3][pi]
+		if not shown(c, pg) and pi != at[1]:
+			continue
+		var mark := ""
+		if pg[0] == "truppe" and pg[1] == "" and _promotable() > 0:
+			mark = str(_promotable())
+		elif pg[0] == "truppe" and pg[1] == "prigionieri" and jailed(c) > 0:
+			mark = str(jailed(c))
+		elif pg[0] == "personaggio" and pg[1] == "" and Capitano.points(c) > 0:
+			mark = str(Capitano.points(c))
+		elif pg[1] == "incarichi" and not c.quests.is_empty():
+			mark = str(c.quests.size())
+		var pb := UI.tab_button(L.t(pg[2]), func(): go(pg[0], pg[1]), pi == at[1], mark, 0, 44, 13)
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pages.add_child(pb)
 	var body := Control.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(body)
@@ -106,6 +150,30 @@ func _refresh() -> void:
 		"clan": ClanPage.build(self, body)
 		"regno": _regno(body)
 		"enciclopedia": _enciclopedia(body)
+
+func go(p_tab: String, p_sub: String) -> void:
+	tab = p_tab
+	sub = p_sub
+	note = ""
+	_refresh()
+
+static func jailed(c: Campaign) -> int:
+	var n: int = c.lord_prisoners.size()
+	for k in c.prisoners:
+		n += int(c.prisoners[k])
+	return n
+
+## what waits to be done in each book, for the marks on the dock and on the tabs
+static func badges(c: Campaign) -> Dictionary:
+	var out := {}
+	if Capitano.points(c) > 0:
+		out["capitano"] = Capitano.points(c)
+	if Truppe.waiting(c) > 0:
+		out["compagnia"] = Truppe.waiting(c)
+	var due := Commercio.taken_orders(c).size()
+	if due > 0:
+		out["affari"] = due
+	return out
 
 ## columns that share the body; widths in px (0 = fill)
 func _columns(body: Control, widths: Array) -> Array:
@@ -186,9 +254,6 @@ func _personaggio(body: Control) -> void:
 	var left: VBoxContainer = cols[0]
 	var right: VBoxContainer = cols[1]
 	var h := c.hero
-	_sub_tabs(left, [["talenti", "Talenti"], ["abilita", "Indole"]], "abilita", func(k):
-		sub = k
-		_refresh())
 	left.add_child(UI.label(str(h["name"]), 30, UI.BRASS))
 	left.add_child(UI.label(L.t("Livello %d") % int(h["lvl"]) + "  ·  " + L.t(str(h.get("origin", "")).capitalize()), 19, UI.MUTED))
 	left.add_child(UI.bar(int(h["xp"]), c.xp_next(), UI.BRASS, 10))
@@ -220,12 +285,10 @@ func _inventario(body: Control) -> void:
 	var left: VBoxContainer = cols[0]
 	var mid: VBoxContainer = cols[1]
 	var right: VBoxContainer = cols[2]
-	var tabs := [["salmerie", "Salmerie"]]
 	if town >= 0:
-		tabs = [["bottega", "Armaiolo"], ["salmerie", "Salmerie"], ["fucina", "Fucina"]]
-	_sub_tabs(left, tabs, sub, func(k):
-		sub = k
-		_refresh())
+		_sub_tabs(left, [["bottega", "Armaiolo"], ["salmerie", "Salmerie"], ["fucina", "Fucina"]], sub, func(k):
+			sub = k
+			_refresh())
 	var fh := UI.hbox(4)
 	for f in [["tutto", "Tutto"], ["armi", "Mischia"], ["tiro", "Tiro"], ["armature", "Armature"], ["cavalli", "Cavalli"]]:
 		var fk: String = f[0]
@@ -391,7 +454,6 @@ func _truppe(body: Control) -> void:
 	var outer := UI.vbox(8)
 	body.add_child(outer)
 	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	troop_tabs(outer, sub, L.t("Prigionieri") if sub == "prigionieri" else L.t("La compagnia"))
 	var area := Control.new()
 	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outer.add_child(area)
@@ -555,47 +617,20 @@ func _prigionieri(body: Control) -> void:
 			_refresh(), 0, 46))
 		right.add_child(UI.label(L.t("I riscatti si vendono nelle taverne delle città."), 14, UI.MUTED))
 
-## the title of the troops chapter and its pages
-func troop_tabs(v: Control, cur: String, head: String, lead: Control = null) -> void:
-	var h := UI.hbox(6)
-	if lead:
-		lead.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(lead)
-	else:
-		var tl := UI.title(head, 22, UI.BRASS)
-		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(tl)
-	var jail: int = c.lord_prisoners.size()
-	for k in c.prisoners:
-		jail += int(c.prisoners[k])
-	for t in [["", "La compagnia"], ["albero", "Albero delle truppe"], ["prigionieri", "Prigionieri"]]:
-		var key: String = t[0]
-		var tb := UI.tab_button(L.t(t[1]), func():
-			sub = key
-			_refresh(), key == cur, str(jail) if key == "prigionieri" and jail > 0 else "", 0, 44, 13)
-		h.add_child(TroopTree.tight(tb, 7.0) if lead else tb)
-	v.add_child(h)
-
 # ================================================================ quests and diary
 func _missioni(body: Control) -> void:
 	if sub == "":
 		sub = "ambizioni"
-	var tabs := [["ambizioni", "Ambizioni"], ["incarichi", "Incarichi e diario"]]
-	var pick := func(k):
-		sub = k
-		_refresh()
 	if sub == "ambizioni":
 		var top: VBoxContainer = _columns(body, [0])[0]
-		_sub_tabs(top, tabs, sub, pick)
 		_ambizioni(top)
 		return
 	var cols := _columns(body, [0, 0])
 	var left: VBoxContainer = cols[0]
 	var right: VBoxContainer = cols[1]
-	_sub_tabs(left, tabs, sub, pick)
 	left.add_child(UI.label(L.t("Incarichi in corso"), 22, UI.BRASS))
 	if c.quests.is_empty():
-		left.add_child(UI.wrap(L.t("Nessun incarico. Cercatene nelle città (Bacheca, Palazzo e Taverna) o parlate con i signori."), 17, UI.MUTED))
+		left.add_child(UI.wrap(L.t("Nessun incarico. Cercatene nelle città (Incarichi, Palazzo e Taverna) o parlate con i signori."), 17, UI.MUTED))
 	for q in c.quests:
 		var town_n := ""
 		if q.has("town") and int(q["town"]) >= 0 and int(q["town"]) < c.towns.size():
@@ -677,9 +712,6 @@ func _regno(body: Control) -> void:
 		sub = "regni"
 	var cols := _columns(body, [0])
 	var v: VBoxContainer = cols[0]
-	_sub_tabs(v, [["regni", "Regni e diplomazia"], ["clan", "Clan del regno"], ["decisioni", "Decisioni"], ["politiche", "Politiche"], ["esercito", "Esercito"]], sub, func(k):
-		sub = k
-		_refresh())
 	var mine := Politica.my_realm(c)
 	match sub:
 		"regni":

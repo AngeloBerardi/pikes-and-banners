@@ -18,7 +18,7 @@ const TIPS := [
 	"Trascina il dito con un plotone scelto per disegnare la linea di battaglia.",
 	"Non stancare gli uomini prima dello scontro: la corsa costa fiato.",
 	"Ogni giorno la compagnia paga gli uomini e consuma viveri: tieni d'occhio le scorte.",
-	"Il libro del mercante mostra dove le merci rendono di più.",
+	"Il libro Affari mostra dove le merci rendono di più.",
 ]
 const NIGHT := Color(0.11, 0.08, 0.06)
 const BRASS := Color(0.85, 0.66, 0.29)

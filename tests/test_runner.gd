@@ -347,6 +347,7 @@ func _initialize() -> void:
 	_presets()
 	_placing()
 	_story()
+	_doors()
 	_tongues()
 	print("  time %d ms" % (Time.get_ticks_msec() - t0))
 	print("RESULT: %d ok, %d failed" % [passed, failed])
@@ -382,6 +383,38 @@ func _story() -> void:
 		check(not Esordio.on(c) and not c.contract.is_empty(), "story: it ends with a contract")
 		check(not Meta.now(c).is_empty(), "story: and there is still something to do")
 		check(c.parties.filter(func(q): return q["kind"] == "bandit" and Vector2(q["x"], q["y"]).distance_to(Vector2(c.me()["x"], c.me()["y"])) < 130.0).size() >= 2, "story: there are bands within reach")
+
+## places and books that open one at a time, once each, and never close again
+func _doors() -> void:
+	var old := Campaign.new()
+	old.new_game(8)
+	check(Aperture.DOORS.keys().all(func(d): return Aperture.open(old, d)), "doors: a campaign without the tale has them all open")
+	var c := Campaign.new()
+	c.new_game(8)
+	Esordio.begin(c)
+	Aperture.check(c)
+	check(not Aperture.open(c, "affari") and not Aperture.open(c, "dominio") and not Aperture.open(c, "banco"), "doors: a new captain has two books")
+	check(not Aperture.next(c).is_empty(), "doors: the town says what comes next")
+	Ambizioni.count(c, "wins", 2)
+	check(Aperture.open(c, "armaiolo"), "doors: two victories bring the armourer")
+	Ambizioni.count(c, "trade", 250)
+	check(Aperture.open(c, "affari") and Aperture.open(c, "gilda"), "doors: a merchant gets the book of trade and the guild")
+	var told := c.chron.size()
+	Aperture.check(c)
+	check(c.chron.size() == told, "doors: each opening is told once")
+	c = _reborn(c)
+	c.deeds["wins"] = 0
+	check(Aperture.open(c, "armaiolo"), "doors: open for good, across saves")
+	c.ambitions["passi"] = 99
+	Aperture.check(c)
+	check(Aperture.DOORS.keys().all(func(d): return Aperture.open(c, d)), "doors: after the first steps nothing is closed")
+	# the whole place at once
+	var home := "t%d" % int(c.story["town"])
+	c.gold = 5000
+	var could := Borghi.recruit_all(c, home, false)
+	var before := Truppe.men(c)
+	var got := Borghi.recruit_all(c, home, true)
+	check(int(got["men"]) == int(could["men"]) and Truppe.men(c) == before + int(got["men"]) and c.gold == 5000 - int(got["cost"]), "doors: enlisting everybody does what it says (%d)" % int(got["men"]))
 
 func _reborn(c: Campaign) -> Campaign:
 	var d = JSON.parse_string(JSON.stringify(c.to_dict()))
