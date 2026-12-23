@@ -168,6 +168,9 @@ static func soldier(st: Sculpt, kind: String) -> void:
 	dress(st, o)
 	arm(st, o)
 	_extras(st, o)
+	Men.tuck(st)
+	if o.get("mount", "") == "elephant":
+		_cross_legs(st)
 	st.set_id = 0
 	st.lift = 0.0
 
@@ -194,13 +197,85 @@ static func _mount(st: Sculpt, o: Dictionary) -> void:
 				st.shift = Vector3(0, 1.22, 0)
 				TroopModels._howdah(st)
 				st.shift = Vector3.ZERO
-				st.lift = 61.0
+				st.lift = 54.0
 			else:
-				st.lift = 50.0 + 128.0 * 7.0
+				st.lift = 61.0 + 128.0
 		"buffalo":
 			TroopModels._buffalo(st)
 			st.lift = 5.0
 	st.limb = keep
+	if o["mount"] != "elephant":
+		room(st)
+
+## on a back too broad to be straddled he sits with his legs crossed. The legs of a rider never move from
+## the saddle, so it is enough to shape them otherwise at rest
+static func _cross_legs(st: Sculpt) -> void:
+	var was := Men.pose(st.set_id, Men.Slot.EASE, 0.0)
+	var now := was.duplicate()
+	var j := Men.joints()
+	for s in 2:
+		var x := -1.0 if s == 0 else 1.0
+		var t := 14 + s * 4
+		var hip: Vector3 = was[t] * j[t]
+		var knee := hip + Vector3(x * 0.30, -0.015, -0.30)
+		var foot := hip + Vector3(-x * 0.12, -0.055, -0.33 - 0.08 * s)
+		foot = knee + (foot - knee).normalized() * j[t + 1].distance_to(j[t + 2])
+		var hinge := (knee - hip).cross(foot - knee).normalized()
+		var turn := _frame(knee - hip, hinge) * _frame(j[t + 1] - j[t], Vector3.LEFT).transposed()
+		now[t] = Transform3D(turn, hip - turn * j[t])
+		turn = _frame(foot - knee, hinge) * _frame(j[t + 2] - j[t + 1], Vector3.LEFT).transposed()
+		now[t + 1] = Transform3D(turn, knee - turn * j[t + 1])
+		var sole := Basis(Vector3.UP, -x * 1.25) * Basis(Vector3.BACK, x * 0.5)
+		now[t + 2] = Transform3D(sole, foot - sole * j[t + 2])
+		now[t + 3] = now[t + 2]
+	for i in st.pos.size():
+		if st.uvs[i].x < 1.5:
+			continue
+		var pair := int(st.rig[i].x + 0.1)
+		var a := pair % 64
+		var b := pair / 64
+		if not ((a > 13 and a < 22) or (b > 13 and b < 22)):
+			continue
+		var w := clampf(st.rig[i].y - floorf(st.rig[i].y + 0.0005), 0.0, 1.0)
+		var to: Vector3 = (now[a] * st.pos[i]).lerp(now[b] * st.pos[i], w)
+		var n: Vector3 = (now[a].basis * st.nrm[i]).lerp(now[b].basis * st.nrm[i], w)
+		var m := Transform3D(was[a].basis.x.lerp(was[b].basis.x, w), was[a].basis.y.lerp(was[b].basis.y, w), was[a].basis.z.lerp(was[b].basis.z, w), was[a].origin.lerp(was[b].origin, w)).affine_inverse()
+		st.pos[i] = m * to
+		st.nrm[i] = (m.basis * n).normalized()
+
+static func _frame(along: Vector3, hinge: Vector3) -> Basis:
+	var d := along.normalized()
+	var h := (hinge - d * hinge.dot(d)).normalized()
+	return Basis(d, h, d.cross(h))
+
+## the flanks and what covers them make room for the shins of who rides
+static func room(st: Sculpt) -> void:
+	var bones := Men.pose(st.set_id, Men.Slot.EASE, 0.0)
+	var j := Men.joints()
+	var knee: Vector3 = bones[19] * j[19]
+	var ankle: Vector3 = bones[20] * j[20]
+	var up := fmod(st.lift, 128.0) * 0.02
+	knee.y += up
+	ankle.y += up
+	for i in st.pos.size():
+		var p := st.pos[i]
+		if absf(absf(p.x) - 0.325) < 0.0135 and absf(p.y - 0.956) < 0.053 and absf(p.z + 0.190) < 0.077 and up == 0.0:
+			# the stirrup goes under the foot
+			st.pos[i] = Vector3(signf(p.x) * (ankle.x + 0.012 + (p.z + 0.190) * 1.15), p.y - 0.024, ankle.z - 0.085 + absf(p.x) - 0.325)
+			st.nrm[i] = Vector3(signf(p.x) * st.nrm[i].z, st.nrm[i].y, absf(st.nrm[i].x))
+			continue
+		if p.y < ankle.y - 0.06 or p.y > knee.y + 0.06 or absf(p.x) < 0.12:
+			continue
+		var t := clampf((p.y - ankle.y) / (knee.y - ankle.y), 0.0, 1.0)
+		var r := lerpf(0.066, 0.100, smoothstep(0.0, 0.7, t))
+		var dz := absf(p.z - lerpf(ankle.z, knee.z, t) - 0.012)
+		if dz > r + 0.05:
+			continue
+		# a soft hollow, with the leg in it
+		var inner := lerpf(ankle.x, knee.x, t) - sqrt(maxf(0.0, r * r - dz * dz)) - 0.012
+		if absf(p.x) > inner:
+			p.x = signf(p.x) * lerpf(inner, absf(p.x), smoothstep(r * 0.8, r + 0.05, dz))
+			st.pos[i] = p
 
 ## head, clothes and armour
 static func dress(st: Sculpt, o: Dictionary) -> void:
@@ -252,13 +327,16 @@ static func dress(st: Sculpt, o: Dictionary) -> void:
 		match legs:
 			"bare":
 				Men.put(st, "shins", skin, NONE, Sculpt.PLAIN)
-				Men.put(st, "breeches" if lv < 2 else "hose", hose if o.has("hose") else (coat if coat.a > 0.0 else shirt).darkened(0.2), NONE, Sculpt.WOVEN)
+				Men.put(st, "breeches", hose if o.has("hose") else (coat if coat.a > 0.0 else shirt).darkened(0.2), NONE, Sculpt.WOVEN)
 			"breeches":
 				Men.put(st, "breeches", hose, trim if trim.a > 0.0 else NONE, Sculpt.WOVEN)
 				if o.get("feet", "boots") == "bare":
 					Men.put(st, "shins", skin, NONE, Sculpt.PLAIN)
 				elif lv < 2:
 					Men.put(st, "hose", o.get("stockings", Color(0.76, 0.71, 0.60)), NONE, Sculpt.WOVEN)
+			"trousers":
+				# tucked in, or loose over the shoes
+				Men.put(st, "trousers_in" if o.get("feet", "low" if kit == "half" else "boots") in ["boots", "low"] else "trousers", hose, NONE, Sculpt.WOVEN)
 			_:
 				Men.put(st, legs, hose, NONE, Sculpt.WOVEN)
 		match o.get("feet", "low" if kit == "half" else "boots"):
@@ -274,16 +352,17 @@ static func dress(st: Sculpt, o: Dictionary) -> void:
 	var belt := "belt"
 	match kit:
 		"cloth":
-			Men.put(st, "trunk" + fem, shirt, NONE, Sculpt.WOVEN)
+			if lv < 2 or coat.a == 0.0:
+				Men.put(st, "trunk" + fem, shirt, NONE, Sculpt.WOVEN)
 			_sleeves(st, o, shirt, trim, fem)
 			if coat.a > 0.0:
 				Men.put(st, "tabard", coat, hem, Sculpt.WOVEN)
 				belt = "belt_high"
-			Men.put(st, "skirt", coat if coat.a > 0.0 else shirt, hem if coat.a > 0.0 else (trim if trim.a > 0.0 else shirt.darkened(0.25)), Sculpt.WOVEN)
+			_hang(st, "skirt", coat if coat.a > 0.0 else shirt, hem if coat.a > 0.0 else (trim if trim.a > 0.0 else shirt.darkened(0.25)), Sculpt.WOVEN, rides)
 		"padded":
 			Men.put(st, "padded", coat if coat.a > 0.0 else shirt, NONE, Sculpt.WOVEN)
 			_sleeves(st, o, shirt, trim, fem)
-			Men.put(st, "skirt", coat if coat.a > 0.0 else shirt, hem if coat.a > 0.0 else shirt.darkened(0.25), Sculpt.WOVEN)
+			_hang(st, "skirt", coat if coat.a > 0.0 else shirt, hem if coat.a > 0.0 else shirt.darkened(0.25), Sculpt.WOVEN, rides)
 			belt = "belt_high"
 		"mail":
 			_sleeves(st, o, shirt, trim, fem)
@@ -294,25 +373,25 @@ static func dress(st: Sculpt, o: Dictionary) -> void:
 				Men.put(st, "yoke", mail, NONE, Sculpt.MAILED)
 			if coat.a > 0.0:
 				Men.put(st, "tabard", coat, NONE, Sculpt.WOVEN)
-				Men.put(st, "overskirt", coat, hem, Sculpt.WOVEN)
+				_hang(st, "overskirt", coat, hem, Sculpt.WOVEN, rides)
 				belt = "belt_high"
-			Men.put(st, "skirt_mail", mail, NONE, Sculpt.MAILED)
+			_hang(st, "skirt_mail", mail, NONE, Sculpt.MAILED, rides)
 		"scales":
 			_sleeves(st, o, coat if coat.a > 0.0 else shirt, trim, fem)
 			Men.put(st, "scales", metal, NONE, Sculpt.PLATE)
-			Men.put(st, "skirt_long" if not rides else "skirt", coat if coat.a > 0.0 else shirt, hem, Sculpt.WOVEN)
+			_hang(st, "skirt_long", coat if coat.a > 0.0 else shirt, hem, Sculpt.WOVEN, rides)
 			belt = "belt_high"
 		"brigandine":
 			_sleeves(st, o, mail, NONE, "", Sculpt.MAILED)
 			Men.put(st, "scales", coat, NONE, Sculpt.WOVEN)
-			Men.put(st, "skirt_mail", mail, NONE, Sculpt.MAILED)
+			_hang(st, "skirt_mail", mail, NONE, Sculpt.MAILED, rides)
 			belt = "belt_high"
 		"cuirass":
 			_sleeves(st, o, shirt, trim, fem)
 			if lv < 2:
 				Men.put(st, "under", shirt, NONE, Sculpt.WOVEN)
 			Men.put(st, "cuirass", metal, metal.darkened(0.18), Sculpt.PLATE)
-			Men.put(st, "kilt_under", shirt, trim, Sculpt.WOVEN)
+			_hang(st, "kilt_under", shirt, trim, Sculpt.WOVEN, rides)
 			Men.put(st, "faulds", metal, metal.darkened(0.18), Sculpt.PLATE)
 			belt = ""
 		"half":
@@ -323,7 +402,7 @@ static func dress(st: Sculpt, o: Dictionary) -> void:
 			if lv < 2:
 				Men.put(st, "yoke", mail, NONE, Sculpt.MAILED)
 			Men.put(st, "tabard", coat, NONE, Sculpt.WOVEN)
-			Men.put(st, "skirt", coat, hem, Sculpt.WOVEN)
+			_hang(st, "skirt", coat, hem, Sculpt.WOVEN, rides)
 			belt = "belt_high"
 		"plate":
 			if lv < 2:
@@ -333,7 +412,7 @@ static func dress(st: Sculpt, o: Dictionary) -> void:
 			Men.put(st, "pauldrons", metal, NONE, Sculpt.PLATE)
 			Men.put(st, "armplate", metal, NONE, Sculpt.PLATE)
 			if coat.a > 0.0:
-				Men.put(st, "kilt_under", coat, hem if hem.a > 0.0 else coat.darkened(0.25), Sculpt.WOVEN)
+				_hang(st, "kilt_under", coat, hem if hem.a > 0.0 else coat.darkened(0.25), Sculpt.WOVEN, rides)
 				if lv < 2:
 					# a scarf of his colours round the breastplate
 					Men.put(st, "scarf", coat, NONE, Sculpt.WOVEN)
@@ -342,16 +421,16 @@ static func dress(st: Sculpt, o: Dictionary) -> void:
 				Men.put(st, "tassets", metal, NONE, Sculpt.PLATE)
 			belt = ""
 		"robe":
-			Men.put(st, "trunk" + fem, shirt, NONE, Sculpt.WOVEN)
+			if lv < 2 or coat.a == 0.0 or coat == shirt:
+				Men.put(st, "trunk" + fem, shirt, NONE, Sculpt.WOVEN)
 			Men.put(st, "sleeves_wide", shirt, NONE, Sculpt.WOVEN)
 			if coat.a > 0.0 and coat != shirt:
 				Men.put(st, "tabard", coat, NONE, Sculpt.WOVEN)
 				belt = "belt_high"
-			Men.put(st, "robe" if o.get("long", false) else "skirt_long", shirt if coat.a == 0.0 else coat, hem if coat.a > 0.0 else shirt.darkened(0.2), Sculpt.WOVEN)
+			_hang(st, "robe" if o.get("long", false) else "skirt_long", shirt if coat.a == 0.0 else coat, hem if coat.a > 0.0 else shirt.darkened(0.2), Sculpt.WOVEN, rides)
 		"kilt":
-			Men.put(st, "chest", skin, NONE, Sculpt.PLAIN)
-			Men.put(st, "arms", skin, NONE, Sculpt.PLAIN)
-			Men.put(st, "kilt", coat if coat.a > 0.0 else shirt, hem if coat.a > 0.0 else shirt.darkened(0.3), Sculpt.WOVEN)
+			Men.put(st, "bare", skin, NONE, Sculpt.PLAIN)
+			_hang(st, "kilt", coat if coat.a > 0.0 else shirt, hem if coat.a > 0.0 else shirt.darkened(0.3), Sculpt.WOVEN, rides)
 			if lv < 2:
 				Men.put(st, "bracers" if Men.parts().has("bracers/0") else "vambraces", shirt, NONE, Sculpt.HIDE)
 	if belt != "":
@@ -363,7 +442,15 @@ static func dress(st: Sculpt, o: Dictionary) -> void:
 	if o.has("cloak"):
 		Men.put(st, "cloak" if not rides else "cape", o["cloak"], (o["cloak"] as Color).darkened(0.25), Sculpt.WOVEN)
 	if o.has("cape"):
-		Men.put(st, "cape", o["cape"], (o["cape"] as Color).darkened(0.2), Sculpt.WOVEN)
+		Men.put(st, "cape_tied" if "quiver" in o.get("extras", []) else "cape", o["cape"], (o["cape"] as Color).darkened(0.2), Sculpt.WOVEN)
+
+## what hangs from the belt is lined with the same cloth, in the shade; in the saddle it is one, and short
+static func _hang(st: Sculpt, name: String, col: Color, trim: Color, mat: int, rides := false) -> void:
+	if rides:
+		if st.layers.any(func(l: Array) -> bool: return l[0] == "skirt_ride"):
+			return
+		name = "skirt_ride"
+	Men.put(st, name, col, trim, mat, Color(col.r * 0.85, col.g * 0.85, col.b * 0.85))
 
 static func _sleeves(st: Sculpt, o: Dictionary, col: Color, trim: Color, fem := "", mat := Sculpt.WOVEN) -> void:
 	var name := "sleeves" + fem
@@ -399,15 +486,19 @@ static func _extras(st: Sculpt, o: Dictionary) -> void:
 			"fur":
 				Men.put(st, "fur", TroopModels.FUR, NONE, Sculpt.HAIRY)
 			"quiver":
-				Gear.quiver(st)
+				if o.has("cape"):
+					# over the cape
+					Gear.quiver(st, Figures.LEATHER, "spine_03", Vector3(0.075, 1.060, 0.312), Vector3(0.175, 1.480, 0.262))
+				else:
+					Gear.quiver(st)
 			"quiver_rider":
-				Gear.quiver(st, Figures.LEATHER, "pelvis", Vector3(0.235, 0.62, 0.10), Vector3(0.265, 1.06, 0.16))
+				Gear.quiver(st, Figures.LEATHER, "pelvis", Vector3(0.392, 0.66, 0.22), Vector3(0.280, 1.05, 0.17))
 			"pavise":
 				Gear.pavise(st)
 			"bandolier":
 				Gear.bandolier(st)
 			"strap":
-				Gear.bandolier(st, Figures.LEATHER.darkened(0.2))
+				Gear.bandolier(st, Figures.LEATHER.darkened(0.2), false)
 			"plume", "plume_white", "plume_red":
 				Men.on(st, "head", Transform3D(Basis.from_scale(Men.CROWN * Vector3(1.05, 1.1, 0.95)), Men.BROW))
 				Figures.plume(st, Vector3(0, 0.155, 0.0), {"plume": o.get("trim", ACCENT) if o.get("final", false) else ACCENT, "plume_white": Color(0.93, 0.92, 0.88), "plume_red": Color(0.80, 0.14, 0.10)}[e])
@@ -431,19 +522,39 @@ static func _extras(st: Sculpt, o: Dictionary) -> void:
 					Figures.prism(st, Vector3(x, 0.012, -1.10), Vector3(x, 0.14, -1.34), Vector2(0.042, 0.008), Vector2(0.022, 0.006), 5, Figures.WOOD.lightened(0.15))
 				Men.off(st)
 			"rope":
-				Men.on(st, "pelvis")
-				Figures.ellipsoid(st, Vector3(-0.20, 0.98, 0.06), Vector3(0.05, 0.09, 0.08), Color(0.75, 0.68, 0.50), Vector2.ZERO, 9, 5)
+				Men.on(st, "sk_sl")
+				Figures.ellipsoid(st, Vector3(-0.258, 0.955, 0.03), Vector3(0.05, 0.09, 0.08), Color(0.75, 0.68, 0.50), Vector2.ZERO, 9, 5)
 				Men.off(st)
 			"net":
 				if lv < 2:
-					Men.on(st, "spine_03")
-					var cord := Color(0.72, 0.66, 0.50)
-					for k in 6:
-						var z := -0.12 + k * 0.045
-						Figures.prism(st, Vector3(-0.115 - 0.01 * k, 1.462 - 0.012 * absf(k - 2.5), z), Vector3(-0.215, 1.02 + 0.02 * (k % 2), z * 1.3), Vector2(0.005, 0.005), Vector2(0.005, 0.005), 3, cord)
-					for k in 5:
-						Figures.prism(st, Vector3(-0.155 - k * 0.013, 1.37 - k * 0.075, -0.15 - k * 0.003), Vector3(-0.155 - k * 0.013, 1.37 - k * 0.075, 0.13), Vector2(0.005, 0.005), Vector2(0.005, 0.005), 3, cord)
-					Men.off(st)
+					_net(st)
+
+## a net over the left shoulder, lying on what he wears
+static func _net(st: Sculpt) -> void:
+	var cord := Color(0.72, 0.66, 0.50)
+	var lines: Array = []
+	for k in 6:
+		var line: Array = []
+		for j in 5:
+			line.append([Vector3(-0.10 - 0.055 * j / 4.0, 1.44 - 0.095 * j, lerpf(-0.13, 0.10, k / 5.0)), Vector3(-0.75, 0.75 - 0.18 * j, lerpf(-0.8, 0.8, k / 5.0)).normalized()])
+		lines.append(line)
+	for j in 5:
+		var line: Array = []
+		for k in 6:
+			line.append(lines[k][j])
+		lines.append(line)
+	var hits := {}
+	for line: Array in lines:
+		var last: Array = []
+		for q: Array in line:
+			if not hits.has(q[0]):
+				hits[q[0]] = Men.touch(st, q[0] + q[1] * 0.4, -q[1])
+			var h: Array = hits[q[0]]
+			if not h.is_empty() and not last.is_empty():
+				Men.on(st, "spine_03")
+				Figures.prism(st, last[0] + last[1] * 0.012, h[0] + h[1] * 0.012, Vector2(0.005, 0.005), Vector2(0.005, 0.005), 3, cord)
+				Men.off(st)
+			last = h
 
 static func _paint(st: Sculpt) -> void:
 	if Figures.lv() > 1:
@@ -495,6 +606,7 @@ static func arm(st: Sculpt, o: Dictionary) -> void:
 		"lance": _lance(st, Figures.WOOD.lightened(0.1), Figures.STEEL)
 		"lance_gold": _lance(st, Figures.GOLD, Figures.GOLD)
 		"lance_light": Gear.spear(st, -0.95, 1.95, 0.24, 0.030, 0.0170)
+	Gear.stand = 0.034 if o.get("kit", "") == "plate" else (0.010 if o.get("kit", "") in ["half", "mail"] else 0.0)
 	match o.get("shield", "none"):
 		"heater": Gear.heater(st)
 		"heater_small": Gear.heater(st, 0.54, 0.42)
@@ -502,6 +614,7 @@ static func arm(st: Sculpt, o: Dictionary) -> void:
 		"buckler": Gear.round_shield(st, 0.21, 0.045)
 		"hide": Gear.hide_shield(st)
 		"hide_tall": Gear.hide_shield(st, 1.24, 0.56, Color(0.56, 0.38, 0.24), Color(0.90, 0.86, 0.74))
+	Gear.stand = 0.0
 
 static func _hoe(st: Sculpt) -> void:
 	Men.on(st, "weapon")

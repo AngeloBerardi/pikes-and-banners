@@ -15,6 +15,7 @@ var body: MeshInstance3D
 var mat: ShaderMaterial
 var trail: MeshInstance3D
 var bones: Array[Transform3D] = []       # each takes a point at rest to where it is now
+var _sway := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0])      # of what hangs from him (Men.hang)
 var _set := 0
 var _trail_pts: Array = []
 var _cur := {}
@@ -98,6 +99,7 @@ func _dress(st: Sculpt) -> void:
 	if o["female"]:
 		o["hair"] = "braid"
 	Outfits.dress(st, o)
+	Men.tuck(st)
 
 func _arm(st: Sculpt, look: Dictionary) -> void:
 	match weapon:
@@ -107,12 +109,14 @@ func _arm(st: Sculpt, look: Dictionary) -> void:
 		"lancia": Gear.spear(st, -0.80, 1.28, 0.26, 0.034)
 		_: Gear.sword(st, 0.86, 0.026, Figures.GOLD)
 	if has_shield:
+		Gear.stand = 0.034 if str(spec.get("armour", "mail")) == "plate" else 0.010
 		if str(spec.get("armour", "mail")) == "cloth" and look.is_empty():
 			Gear.round_shield(st, 0.24)
 		elif look.is_empty():
 			Gear.heater(st, 0.62, 0.46)
 		else:
 			HeroFigure._shield(st, look, 0.62, 0.46)
+		Gear.stand = 0.0
 
 # ---------------------------------------------------------------- poses
 ## right hand, weapon direction, left hand, shield facing, torso yaw and lean, crouch, legs
@@ -285,7 +289,14 @@ func _apply() -> void:
 	# the hands: where the pose wants them, in the space of the chest
 	var chest := Transform3D(Basis(Vector3.UP, float(p["ty"])) * Basis(Vector3.RIGHT, float(p["tp"])), hip + Vector3(0, -0.03, 0))
 	var w: Vector3 = (chest.basis * (p["w"] as Vector3)).normalized()
-	_fist(turn, pts, 1, chest * (p["hr"] as Vector3), w, chest.basis * Vector3(0.75, -0.7, 0.35))
+	var right: Vector3 = chest * (p["hr"] as Vector3)
+	# neither the fist nor what it holds goes through his own head
+	var brow: Vector3 = pts[5] + turn[5] * Vector3(0, 0.06, -0.01)
+	var near := Geometry3D.get_closest_point_to_segment(brow, right - w * 0.12, right + w * 0.5)
+	var gap := brow.distance_to(near)
+	if gap < 0.20:
+		right += ((near - brow).normalized() if gap > 0.01 else chest.basis.x) * (0.20 - gap)
+	_fist(turn, pts, 1, right, w, chest.basis * Vector3(0.75, -0.7, 0.35))
 	var grip: Vector3 = pts[13] + turn[13] * (F[2] - J[13])
 	var left: Vector3 = chest * (p["hl"] as Vector3)
 	var hold: Vector3 = Vector3.ZERO
@@ -304,9 +315,12 @@ func _apply() -> void:
 	var sf: Vector3 = (chest.basis * (p["sf"] as Vector3)).normalized()
 	var up := (Vector3.UP - sf * sf.y).normalized() if absf(sf.y) < 0.97 else Vector3.FORWARD
 	var hand_l: Vector3 = pts[9] + turn[9] * (F[0] - J[9])
-	bones[23] = _held(hand_l + sf * 0.085 + (pts[8] - hand_l).normalized() * 0.10, up, sf)
+	# strapped along the forearm: the elbow stays behind it
+	var fore := (pts[8] - hand_l).normalized() * 0.155
+	bones[23] = _held(hand_l + fore + sf * (maxf(0.108, (pts[8] - hand_l).dot(sf) + 0.095) - fore.dot(sf)), up, sf)
 	bones[24] = bones[22]
 	bones[25] = bones[22]
+	Men.hang(bones, _sway, 0.45 * _gait)
 	_set_bones()
 
 func _set_bones() -> void:

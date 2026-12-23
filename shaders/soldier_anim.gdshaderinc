@@ -48,7 +48,8 @@ float hash1(float x) { return fract(sin(x * 127.1 + 9.7) * 43758.5453); }
 // cloth that hangs: it trails behind who walks and ripples in the air
 void drape(inout vec3 v, vec3 n, float k, float mv, float time, float id, float alive) {
 	float wave = sin(time * (3.2 + mv * 3.6) - v.y * 7.0 + v.x * 6.0 + id * 31.0);
-	v += n * wave * k * (0.022 + 0.030 * mv) * alive;
+	// outward only: it never blows into who wears it
+	v += n * (0.5 + 0.5 * wave) * k * (0.030 + 0.034 * mv) * alive;
 	v.z += k * (0.12 * min(mv, 1.6) + 0.025 * wave) * alive;
 	v.y += k * 0.05 * min(mv, 1.6) * alive;
 }

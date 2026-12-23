@@ -188,6 +188,7 @@ func _spectator(helm: String, coat: Color) -> ArrayMesh:
 	if helm == "kettle":
 		o = {"helm": helm, "kit": "half", "coat": coat, "coif": true}
 	Outfits.dress(st, o)
+	Men.tuck(st)
 	Figures.level = level
 	return st.commit()
 

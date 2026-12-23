@@ -21,6 +21,12 @@ var set_id := 0
 var bone := -1
 var bone_xf := Transform3D.IDENTITY
 var lift := 0.0
+## when not zero, the place in the rig of what is drawn now (instead of one bone alone)
+var fixed := Vector2.ZERO
+## where each part begins: [name, first index]; a name with @ is a thing fixed to that bone
+var marks: Array = []
+## the parts put on, for Men.tuck: [name, first point, first index, last index, what may hide each point]
+var layers: Array = []
 
 ## what the points are made of (see shaders/matter.gdshaderinc); -1 = told by the colour
 const PLAIN := 0
@@ -77,7 +83,7 @@ func vert(p: Vector3, n: Vector3, c: Color, uv := Vector2.ZERO) -> int:
 		nrm.append((bone_xf.basis * n).normalized())
 		col.append(_made(c))
 		uvs.append(Vector2(2.0 + set_id, uv.y if uv.y < 0.49 else 0.0))
-		rig.append(Vector2(bone * 33.0, lift))
+		rig.append(fixed if fixed != Vector2.ZERO else Vector2(bone * 65.0, lift))
 		return pos.size() - 1
 	p += shift
 	pos.append(p)

@@ -554,6 +554,7 @@ static func bust(look: String, female := false) -> ArrayMesh:
 			var a := PI * (0.10 + 0.80 * k / 8.0)
 			ellipsoid(st, Vector3(cos(a) * 0.105, 1.385 - sin(a) * 0.135, -0.150 - 0.052 * sin(a)), Vector3(0.012, 0.012, 0.006), GOLD, Vector2.ZERO, 6, 3)
 		Men.off(st)
+	Men.tuck(st)
 	return Men.still(st.commit(), Men.Slot.EASE, 0.1)
 
 # ---------------------------------------------------------------- animals for the countryside
