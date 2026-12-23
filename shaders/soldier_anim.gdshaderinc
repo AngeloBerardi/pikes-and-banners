@@ -113,10 +113,11 @@ void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float t
 		bool rides = uv.x > 11.5;
 		float hf = gait < 1.5 ? 0.95 : (gait < 2.5 ? 1.45 : 1.85);
 		float ht = fract(time * hf * step(0.5, gait) + id);
-		float flap = uv.y > 0.01 && uv.y < 0.49 ? uv.y * 2.0 : 0.0;
+		float flap = uv.y > 0.01 && uv.y < 0.49 ? uv.y * 2.0 : (uv.y < -1.01 ? (-1.0 - uv.y) * 2.0 : 0.0);
 		men_anim(v, n, uv, rig, c, time, rides ? ht : -1.0, gait);
 		if (flap > 0.0) {
-			drape(v, n, flap, mv, time, id, alive);
+			// away from him, the right side and the lining together
+			drape(v, normalize(vec3(v.x, 0.0, v.z + 0.0001)), flap, mv, time, id, alive);
 		}
 		if (rides) {
 			float bob = 0.0;

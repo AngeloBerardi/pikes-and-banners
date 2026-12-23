@@ -18,11 +18,18 @@ git clone --depth 1 https://github.com/Mesh2Motion/mesh2motion-app
 node decode.mjs mesh2motion-app/static/assets/human clips
 # servono anche: python3 con numpy, scipy e bpy; gcc
 cd <repository>
+# 1. le parti
 python3 tools/men/make_men.py parts /tmp/men.bin       # due minuti
-python3 tools/men/make_men.py moves /tmp/moves.bin     # quattro minuti: tiene tutto fuori dal corpo
 godot --headless --path . --script res://tools/pack_models.gd -- /tmp/men.bin res://assets/models/men.res
+# 2. la sagoma vera dei soldati vestiti e armati (da rifare se cambiano parti, armi, scudi o chi porta che cosa)
+godot --headless --path . --script res://tools/men/check/export_figures.gd -- /tmp/figures
+python3 tools/men/envelope.py /tmp/figures             # scrive tools/men/envelope.npz
+# 3. i movimenti, tenuti fuori da quelle sagome
+MEN_CACHE=/tmp/mc python3 tools/men/make_men.py moves /tmp/moves.bin     # una decina di minuti con due processori
 godot --headless --path . --script res://tools/men/pack_moves.gd -- /tmp/moves.bin res://assets/models/moves.res
 ```
+L'ordine conta: i movimenti si calcolano sulle sagome, le sagome sulle parti. Con `MEN_CACHE` (una cartella che
+esiste già) ogni modo di essere armato resta da parte: `make_men.py moves /tmp/moves.bin lancer,rider` rifà solo quelli.
 
 ## Che cosa fa ogni file
 | File | Che cosa fa |
@@ -35,14 +42,19 @@ godot --headless --path . --script res://tools/men/pack_moves.gd -- /tmp/moves.b
 | `make_men.py` | la tabella delle parti con i triangoli di ogni livello (vicino, medio, lontano, ritratti) e la scrittura dei due file |
 | `skel.py`, `glb.py` | lettura delle animazioni |
 | `layers.py` | gli strati: per ogni punto di ogni parte, quali altre parti lo coprono (`RANK`, `COVERS`). In gioco `Men.tuck` toglie quello che resta sotto. **Una parte nuova va aggiunta qui** |
-| `clear.py` | tiene braccia, scudo e arma fuori dal corpo in ogni fotogramma, le mani sull'asta, e fa cadere gonna, mantello e fodero sulle gambe |
-| `check/` | la misura: `export_figures.gd` veste tutti i soldati ai tre livelli, `clash.py` (con `clash.c`) li muove e conta i centimetri di incrocio in vista |
+| `envelope.py`, `envelope.npz` | la sagoma misurata dei soldati veri, per ogni modo di essere armati: tronco, braccia, gambe, gonna, mantello, fodero, arma, scudo; e il cavallo (di cui `clear.py` usa solo la faccia esterna) |
+| `clear.py` | tiene ogni cosa fuori dalle altre in ogni fotogramma: braccia, arma e scudo fuori dal corpo, dalle vesti, dal cavallo e dal terreno; le mani sull'asta; gonna, mantello e fodero sulle gambe; chi cade o siede poggia davvero a terra (`laid`), con l'arma accanto (`sprawl`, `beside` in `moves.py`) |
+| `check/` | la misura: `export_figures.gd` veste tutti i soldati ai tre livelli, `solid.py` guarda **ogni fotogramma di ogni movimento** e dice quale oggetto passa dentro quale altro, dove si vede; `clash.py` (con `clash.c`) disegna una posa da quattro lati e conta i centimetri, cuciture comprese |
 
 ## Controllare
 ```sh
 godot --headless --path . --script res://tools/men/check/export_figures.gd -- /tmp/figures
+python3 tools/men/check/solid.py /tmp/figures --step 2 --top 60               # oggetto contro oggetto, tutti i movimenti (cinque minuti)
+python3 tools/men/check/solid.py /tmp/figures --level 0 --sets lancer         # solo i lancieri, con le figure viste da vicino
 python3 tools/men/check/clash.py /tmp/figures --frames 2                      # tutti, da vicino
 python3 tools/men/check/clash.py /tmp/figures --kinds sword --top 20          # uno solo, le coppie peggiori
 python3 tools/men/check/clash.py /tmp/figures --show /tmp/a.png sword actA 6  # vedere un fotogramma
 ```
-Un numero che resta non è per forza un difetto: conta anche le cuciture naturali (collo, spalle, cintura).
+Un numero che resta non è per forza un difetto: conta anche le cuciture naturali (collo, spalle, cintura) e una stoffa
+che poggia su una gamba. Per giudicare si guarda: `--units=DIR --only=round:sword,cav` (vedi `CLAUDE.md`) fotografa un
+soldato da sei lati in sedici momenti.

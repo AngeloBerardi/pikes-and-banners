@@ -94,8 +94,8 @@ class Man:
             h=(y0-y)/(y0-y1); f=1+.5*(np.sin(a*folds)+.45*np.sin(a*(folds*2-3)+1.3))/1.45 if folds else 0*a; R.append(s.fall(y,a,out+deep*2*ss(.10,1,h)*f)); S.append(np.full(n,1 if y<=y1+trim+1e-4 else 0)); Fl.append(np.full(n,flap*h*h))
         R=np.array(R); p=grid(R,s.on_panels(R.reshape(-1,3)),np.array(S),np.array(Fl))
         if lining:
-            # the dark inside, a hand above the hem: who looks up under it finds no hole
-            y=y1+.085; k=np.arange(0,n,3); q=[s.fall(y,a[k],out-.032)]; c=np.array([[0,y+.02,.006]]); q=np.concatenate([q[0],c]); m=len(k); T=np.array([(i,m,(i+1)%m) for i in range(m)]); W=s.on_panels(q); W[-1]=0; W[-1,BI['pelvis']]=1; d=Part(q,T,W,2)
+            # the dark inside, high up where the legs begin: who looks up under it finds no hole, and no leg pushes it out
+            y=.885; k=np.arange(0,n,3); q=[s.fall(y,a[k],out-.032)]; c=np.array([[0,y+.02,.006]]); q=np.concatenate([q[0],c]); m=len(k); T=np.array([(i,m,(i+1)%m) for i in range(m)]); W=s.on_panels(q); W[-1]=0; W[-1,BI['pelvis']]=1; d=Part(q,T,W,2)
             if normals(q,T)[:,1].mean()>0: d.T=d.T[:,::-1]
             p=p+d; p.shade[-len(q):]=.9; p.keep=True
         return p
@@ -107,8 +107,16 @@ class Man:
         for m,sd in(('l',P[:,0]<0),('r',P[:,0]>=0)):
             a,b,d=s.P0['thigh_'+m],s.P0['calf_'+m],s.P0['foot_'+m]; y=P[:,1]; t=np.clip((a[1]-y)/(a[1]-b[1]),0,1)[:,None]; u=np.clip((b[1]-y)/(b[1]-d[1]),0,1)[:,None]; q=(a*(1-t)+b*t)*(y>b[1])[:,None]+(b*(1-u)+d*u)*(y<=b[1])[:,None]; c[sd]=q[sd][:,[0,2]]
         return c
+    def capped(s,p):
+        # one tip, not five toes: the front of the foot is smoothed over, then drawn out to its length again
+        for sd in(p.P[:,0]<0,p.P[:,0]>=0):
+            # (every point goes where its direction from the ball of the foot meets a rounded cap)
+            toe=np.flatnonzero(sd&(p.P[:,1]<.12)&(p.P[:,2]<-.085)); q=p.P[toe]; f=q[q[:,2]<-.11]; xc,xw=(f[:,0].min()+f[:,0].max())/2,np.ptp(f[:,0])/2; z0=q[:,2].min(); c=np.array([xc,.026,-.115]); side=np.sign(xc); d=q-c; d[:,2]=np.minimum(d[:,2],0); r=np.stack([np.full(len(q),xw*.98),np.where(d[:,1]>0,.034,.024),np.full(len(q),-(z0-c[2]))],1); l=np.linalg.norm(d/r,axis=1); cap=c+d/np.maximum(l,1e-6)[:,None]; cap[:,2]+=.016*np.clip((cap[:,0]-xc)*side/xw,0,1); w=ss(-.095,-.130,q[:,2])[:,None]; p.P[toe]=q*(1-w)+cap*w
+            p.smooth(6,.5,1-np.where(sd,ss(-.08,-.12,p.P[:,2])*ss(.13,.09,p.P[:,1]),0))
     def boots(s,top=.40,t=.016,cuff=True,point=0.):
-        b=s.body; p=b.cut(np.where(s.legw>.2,top-b.P[:,1],-1)); P=p.P; foot=ss(.10,.05,P[:,1]); p.smooth(34,.5,1-ss(.14,.07,P[:,1])*.98-.0); p.smooth(5); p.swell(t+.004*foot)
+        b=s.body; p=b.cut(np.where(s.legw>.2,top-b.P[:,1],-1)); P=p.P; foot=ss(.10,.05,P[:,1]); p.smooth(34,.5,1-ss(.14,.07,P[:,1])*.98-.0); p.smooth(5)
+        s.capped(p)
+        p.swell(t+.004*foot)
         P=p.P; y=P[:,1]; f=y<.055; P[f,1]=np.maximum(P[f,1]*.9,.004); w=ss(-.10,-.22,P[:,2]); P[:,2]-=point*w; P[:,1]=np.maximum(P[:,1],.003); p.N=None
         p.slot[P[:,1]<.017]=7; k=p.P[:,1]; p.shade*=1-.25*bump(k,.10,.02)
         if cuff:
@@ -309,7 +317,7 @@ class Man:
         R=[];W=[];Fl=[]; u=np.linspace(-1,1,n)
         for t in np.linspace(0,1,rows):
             y=1.445-(1.445-y1)*t; h=.165+(half-.165)*t**.95; fo=.020*np.sin(u*13)*ss(.05,1,t)+.008*np.sin(u*27+1); sh=ss(.18,0,t); x=u*h*(1+.0*sh); z=.098+.135*ss(0,.45,t)+.05*t-u*u*(.115*sh+.10*(1-sh))+fo; yy=y-.050*(u*u)*sh; R.append(np.stack([x,yy,z],1)); W.append((s.on_tied if tied else s.on_cloak)(np.stack([x,yy,z],1))); Fl.append(np.full(n,(.30 if tied else .80)*t**1.4))
-        S=np.zeros((rows,n),int); S[-1]=1; p=grid(R,W,S,np.array(Fl),closed=False)
+        S=np.zeros((rows,n),int); p=grid(R,W,S,np.array(Fl),closed=False)          # one colour to the hem: a border cut in two by its points would fray
         if normals(p.P,p.T)[:,2].mean()<0: p.T=p.T[:,::-1]
         c=s.body.cut(np.minimum.reduce([s.neck(s.body.P,-.008),s.body.P[:,1]-1.375+.25*np.maximum(0,s.body.P[:,2]),(.10-s.wa)*.12])); c=c.cut(np.where(c.P[:,2]<-.02,np.abs(c.P[:,0])-.045-.10*np.maximum(0,1.44-c.P[:,1]),1.)); c.smooth(14).swell(.045); return p.lip(.008,2,.6)+c.lip(.014)
     def belt(s,y=1.045,h=.040,t=.0): 

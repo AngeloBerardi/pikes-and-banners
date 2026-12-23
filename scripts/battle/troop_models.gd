@@ -35,7 +35,8 @@ static func _camel(st: Sculpt, barded: bool, coat: Color) -> void:
 	if barded:
 		for sx in [-1.0, 1.0]:
 			var x: float = sx * 0.35
-			Figures.cloth(st, [[Vector3(x, cy + 0.15, -0.55), Vector3(x, cy + 0.15, 0.7)], [Vector3(x * 1.1, cy - 0.5, -0.55), Vector3(x * 1.1, cy - 0.5, 0.7)]], coat, Vector2.ZERO, Vector3(sx, 0, 0))
+			# it comes from under the saddle, over the ribs
+			Figures.cloth(st, [[Vector3(sx * 0.10, cy + 0.27, -0.55), Vector3(sx * 0.10, cy + 0.27, 0.7)], [Vector3(sx * 0.27, cy + 0.24, -0.55), Vector3(sx * 0.27, cy + 0.24, 0.7)], [Vector3(x, cy + 0.12, -0.55), Vector3(x, cy + 0.12, 0.7)], [Vector3(x * 1.1, cy - 0.5, -0.55), Vector3(x * 1.1, cy - 0.5, 0.7)]], coat, Vector2.ZERO, Vector3(sx, 0, 0))
 			Figures.cloth(st, [[Vector3(x * 1.1, cy - 0.5, -0.55), Vector3(x * 1.1, cy - 0.5, 0.7)], [Vector3(x * 1.12, cy - 0.66, -0.55), Vector3(x * 1.12, cy - 0.66, 0.7)]], Figures.ACCENT, Vector2.ZERO, Vector3(sx, 0, 0))
 
 static func _elephant(st: Sculpt, s: Dictionary) -> void:
@@ -77,12 +78,16 @@ static func _buffalo(st: Sculpt) -> void:
 	var l := 0.9
 	var t := 0.5
 	var cy := 1.42 - t * 0.55
+	var from := st.pos.size()
 	Beasts.put(st, "buffalo", 1.13)
+	# a leaner barrel, so that the rider's shins hang beside it and not in it (the head keeps its breadth)
+	for i in range(from, st.pos.size()):
+		st.pos[i].x *= lerpf(1.0, 0.86, smoothstep(-1.15, -0.75, st.pos[i].z))
 	var head := Vector3(0, cy + t * 0.3 - 0.1, -l - 0.22)
 	for sx in [-1.0, 1.0]:
 		Figures.loft(st, [[head + Vector3(sx * 0.2, 0.2, 0.1), 0.05, 0.05], [head + Vector3(sx * 0.44, 0.22, 0.0), 0.04, 0.04], [head + Vector3(sx * 0.6, 0.38, -0.08), 0.03, 0.03],
 			[head + Vector3(sx * 0.56, 0.56, -0.18), 0.012, 0.012]], 6, Color(0.82, 0.78, 0.62), Vector2(0.5, 0))
-	Figures.loft(st, [[Vector3(0, cy + 0.34, -0.15), 0.4, 0.24], [Vector3(0, cy + 0.38, 0.12), 0.42, 0.26]], 8, Figures.TEAM)
+	Figures.loft(st, [[Vector3(0, cy + 0.34, -0.15), 0.35, 0.24], [Vector3(0, cy + 0.38, 0.12), 0.37, 0.26]], 8, Figures.TEAM)
 
 # ---------------------------------------------------------------- headgear
 

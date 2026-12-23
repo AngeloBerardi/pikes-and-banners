@@ -1,8 +1,8 @@
 """Keeps things out of one another in every frame of every movement: the arms go round the trunk, the
 shield is strapped along the forearm and stays off the legs and the face, the weapon passes beside the
 body, skirts are carried by panels that the thighs push, cloaks hang behind, the scabbard beside.
-The dressed man is a handful of tapered capsules (SHAPES), thick enough for armour."""
-import numpy as np, body as B
+How much room everything takes is measured on the real soldiers (envelope.py), kind by kind of weapon."""
+import numpy as np, body as B, envelope as V
 from scipy.ndimage import gaussian_filter1d
 BI=B.BI; UP=np.array([0,1.,0])
 def unit(v): return v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-9)
@@ -14,30 +14,46 @@ def arcs(a,b):
     a,b=unit(a),unit(b); v=np.cross(a,b); n=np.linalg.norm(v,axis=-1); an=np.arctan2(n,(a*b).sum(-1)); return rotv(v/np.maximum(n,1e-12)[...,None]*an[...,None])
 def mv(R,v): return np.einsum('...ij,...j->...i',R,v)
 def smooth(x,sig,loop): return gaussian_filter1d(x,sig,axis=0,mode='wrap' if loop else 'nearest')
-# bone, from, to (at rest), thickness at both ends, how much wider than deep. `tag` tells what it is
-def shapes(P):
-    o=[]; mid=lambda a,b,t:P[a]*(1-t)+P[b]*t
-    o+=[('hips','pelvis',(0,.80,-.028),(0,1.00,-.032),.200,.158,1.20),('belly','spine_01',(0,1.04,-.036),(0,1.15,-.034),.142,.142,1.24),('belly','spine_02',(0,1.16,-.034),(0,1.28,-.034),.146,.150,1.22),('chest','spine_03',(0,1.29,-.034),(0,1.39,-.022),.150,.118,1.30),('head','neck_01',(0,1.47,-.02),(0,1.54,-.03),.088,.088,1.),('head','head',(0,1.61,-.055),(0,1.68,-.050),.132,.130,.86)]
-    for m in 'lr':
-        x=1 if m=='r' else -1; T,K,A=P['thigh_'+m]+[-.018*x,-.03,-.022],P['calf_'+m]+[-.003*x,0,-.004],P['foot_'+m]+[.008*x,0,.004]; K2=P['calf_'+m]+[.007*x,0,.018]
-        o+=[('thigh_'+m,'thigh_'+m,T,K,.108,.086,1.),('calf_'+m,'calf_'+m,K2,A,.088,.056,1.),('leg_'+m,'thigh_'+m,T*.86+K*.14,K,.100,.100,1.),('leg_'+m,'calf_'+m,K2,A,.092,.060,1.),('calf_'+m,'foot_'+m,P['foot_'+m]+[0,-.03,.03],P['ball_'+m]+[0,.02,-.05],.058,.045,1.)]
-        o+=[('upper_'+m,'upperarm_'+m,P['upperarm_'+m],P['lowerarm_'+m],.098,.062,1.),('fore_'+m,'lowerarm_'+m,P['lowerarm_'+m],P['hand_'+m],.066,.046,1.)]
-    return [(t,BI[b],np.asarray(a,float),np.asarray(c,float),ra,rb,sq) for t,b,a,c,ra,rb,sq in o]
+TRUNK=('hips','belly','waist','chest','neck','head','clav_l','clav_r'); LEGS=('thigh_l','calf_l','foot_l','thigh_r','calf_r','foot_r')
+def nearest(X,S,N,far=.09,deep_=.26):
+    """X (F,n,3) against a surface given as points with their outward way, (F,m,3) each: depth and way out"""
+    F,n=X.shape[:2]; x=X.astype(np.float32); s_=S.astype(np.float32); d=((x**2).sum(2)[:,:,None]+(s_**2).sum(2)[:,None]-2*x@s_.transpose(0,2,1)); i=d.argmin(2); f=np.arange(F)[:,None]; q=S[f,i]; m=N[f,i]; e=X-q; h=(e*m).sum(2); lat=np.linalg.norm(e-m*h[...,None],axis=2); return np.where((lat<far)&(h>-deep_),-h,-9.),m
 class Clear:
     def __init__(s,rig):
-        s.r=rig; s.P=rig.P; s.pos=rig.pos; s.sh=shapes(rig.P); s.g={m:rig.grip(m) for m in 'lr'}
+        s.r=rig; s.P=rig.P; s.pos=rig.pos; s.g={m:rig.grip(m) for m in 'lr'}; s.E=V.load(); s.kit='sword'; s._m={}
+        J=np.asarray(rig.pos); fist={m:s.g[m][0] for m in 'lr'}; s.fr={k:V.frame(J,k,fist) for k in V.LIMBS}; s.bone={k:v[1] for k,v in V.LIMBS.items()}
+        from scipy.spatial import cKDTree
+        # only what faces outward: the lining of a blanket or the inner side of a stirrup would draw things into the beast
+        h=s.E['horse']; hn=unit(h[:,3:]); ok=(np.abs(h[:,0])<.10)|(hn[:,0]*np.sign(h[:,0])>-.15); s.hp,s.hn=h[ok,:3],hn[ok]; s.tree=cKDTree(s.hp)
+    def get(s,k):
+        """a measure of whoever moves so; peasants, who are not among the soldiers, are dressed as javelin men"""
+        q=s.kit+'/'+k; return s.E.get(q,s.E.get('throw/'+k)) if s.kit=='plain' else s.E.get(q)
+    def limb(s,k):
+        q=(s.kit,k)
+        if q not in s._m: e=s.get(k); s._m[q]=None if e is None else (e[0],e[1],e[2:].reshape(V.NT,V.NA))
+        return s._m[q]
     # ------------------------------------------------ how deep a point is in the dressed man
-    def deep(s,D,p,X,skip=(),only=None,grow=0.):
+    def deep(s,D,p,X,only=TRUNK+LEGS,grow=0.):
         """X (F,n,3) -> depth (F,n) (negative = clear) and the way out (F,n,3)"""
         F,n=X.shape[:2]; best=np.full((F,n),-9.); N=np.zeros((F,n,3))
-        for t,b,a,c,ra,rb,sq in s.sh:
-            if t in skip or (only and t not in only) or (not only and t[:3]=='leg'): continue
-            q=np.einsum('fji,fnj->fni',D[:,b],X-p[:,None,b])+s.pos[b]; k=np.array([1/sq,1,1.]); q=q*k; A=a*k; C=c*k; u=C-A; L=np.linalg.norm(u); u=u/L; h=np.clip((q-A)@u,0,L); e=q-A-h[...,None]*u; d=np.linalg.norm(e,axis=2); r=ra+(rb-ra)*h/L+grow; dep=r-d
-            w=dep>best
-            if w.any():
-                nn=unit(e*k)                                    # way out, back in his own shape
-                best=np.where(w,dep,best); N=np.where(w[...,None],np.einsum('fij,fnj->fni',D[:,b],nn),N)
+        for k in only:
+            m=s.limb(k)
+            if m is None: continue
+            t0,t1,R=m; o,u,e1,e2=s.fr[k]; b=s.bone[k]; q=np.einsum('fji,fnj->fni',D[:,b],X-p[:,None,b])+s.pos[b]-o; h=(q@u-t0)/(t1-t0)*V.NT-.5; x,y=q@e1,q@e2; r=np.hypot(x,y); a=(np.arctan2(y,x)/(2*np.pi)*V.NA)%V.NA
+            i0=np.clip(np.floor(h).astype(int),0,V.NT-1); i1=np.minimum(i0+1,V.NT-1); w=np.clip(h-i0,0,1); j0=a.astype(int)%V.NA; j1=(j0+1)%V.NA; v=a-np.floor(a); rr=(R[i0,j0]*(1-v)+R[i0,j1]*v)*(1-w)+(R[i1,j0]*(1-v)+R[i1,j1]*v)*w
+            out=np.maximum(np.maximum(-.5-h,h-V.NT+.5),0)/V.NT*(t1-t0); dep=np.where(out>.015,-9.,rr+grow-r); g=dep>best
+            if g.any():
+                rm=np.maximum(r,1e-6); nn=(x/rm)[...,None]*e1+(y/rm)[...,None]*e2; best=np.where(g,dep,best); N=np.where(g[...,None],np.einsum('fij,fnj->fni',D[:,b],nn),N)
         return best,N
+    def skin(s,D,p,k,ts,na=8,grow=0.):
+        """points on the outside of a limb, at the shares `ts` of its length from joint to joint: (F,n,3), share of each"""
+        t0,t1,R=s.limb(k); o,u,e1,e2=s.fr[k]; b=s.bone[k]; _,a,c=V.LIMBS[k]; L=np.linalg.norm((s.g[c][0] if isinstance(c,str) else s.pos[c])-s.pos[a]) if c is not None else 1.; X=[];T=[]
+        for t in ts:
+            h=t*L; i=int(np.clip((h-t0)/(t1-t0)*V.NT,0,V.NT-1))
+            for j in range(na): q=j*V.NA/na; g=q/V.NA*2*np.pi; r=R[i,int(q)]+grow; X.append(o+u*h+(e1*np.cos(g)+e2*np.sin(g))*r); T.append(t)
+        return np.einsum('fij,nj->fni',D[:,b],np.array(X)-s.pos[b])+p[:,None,b],np.array(T)
+    def horse(s,X,grow=0.):
+        d,i=s.tree.query(X.reshape(-1,3),distance_upper_bound=.35); ok=np.isfinite(d); i=np.where(ok,i,0); e=X.reshape(-1,3)-s.hp[i]; n=s.hn[i]; h=(e*n).sum(1); return np.where(ok&(h>-.25)&(np.linalg.norm(e-n*h[:,None],axis=1)<.06),grow-h,-9.).reshape(X.shape[:-1]),n.reshape(X.shape)
     # ------------------------------------------------ an arm brought to where the hand must be
     def fist(s,D,p,m):
         g,a,d,n=s.g[m]; k=BI['hand_'+m]; H=D[:,k]; return mv(H,g-s.pos[k])+p[:,k],H@a,H@d,H@n
@@ -46,75 +62,162 @@ class Clear:
         e=pole-d*(pole*d).sum(1,keepdims=True); e=unit(e); ca=np.clip((lu*lu+L2*L2-lf*lf)/(2*lu*L2),-1,1); E=S+(d*ca[:,None]+e*np.sqrt(1-ca*ca)[:,None])*lu
         D[:,u]=arcs(mv(D[:,u],P[l]-P[u]),E-S)@D[:,u]; p[:,l]=E; D[:,l]=arcs(mv(D[:,l],P[h]-P[l]),wr-E)@D[:,l]; p[:,h]=wr; D[:,h]=H
     # ------------------------------------------------ arms, shield, weapon
-    def strap(s,D,p,phi=0.,tilt=.17):
-        """the shield along the left forearm: its back to the arm, its top up. phi turns it round the arm"""
-        g,a,d,n=s.fist(D,p,'l'); el=unit(p[:,BI['lowerarm_l']]-g); f=-n*.55+np.array([-.42,0,-.42]); f=f-el*(f*el).sum(1,keepdims=True); f=unit(f); f=mv(rotv(el*np.broadcast_to(phi,(len(D),))[:,None]),f); f=unit(f+el*tilt)       # a little farther from the elbow
-        up=UP-f*f[:,1:2]; k=np.linalg.norm(up,axis=1,keepdims=True); up=np.where(k>.12,up/np.maximum(k,1e-6),unit(np.cross(f,np.cross(np.array([0,0,-1.]),f)))); z=-f; R=np.stack([np.cross(up,z),up,z],2); return R,g+el*.155+f*.114,el
+    def strap(s,D,p,phi=0.,tilt=.17,off=0.,lie=None):
+        """the shield along the left forearm: its back to the arm, its top up. phi turns it round the arm, tilt takes it
+        away from the elbow, off from the whole arm; lie: how much it lies on the ground, face up"""
+        F=len(D); g,a,d,n=s.fist(D,p,'l'); el=unit(p[:,BI['lowerarm_l']]-g); f=-n*.55+np.array([-.42,0,-.42])
+        if lie is not None: f=unit(f)*(1-lie[:,None])+UP*lie[:,None]*1.6
+        f=f-el*(f*el).sum(1,keepdims=True); f=unit(f); f=mv(rotv(el*np.broadcast_to(phi,(F,))[:,None]),f); f=unit(f+el*np.broadcast_to(tilt,(F,))[:,None])       # a little farther from the elbow
+        up=UP-f*f[:,1:2]; k=np.linalg.norm(up,axis=1,keepdims=True); alt=unit(np.cross(f,np.cross(np.array([0,0,-1.]),f)))
+        if lie is not None: c=unit(np.cross(f,el)); c=c*np.where((c*(p[:,BI['head']]-p[:,BI['pelvis']])).sum(1)<0,-1,1)[:,None]; alt=unit(alt*(1-lie[:,None])+c*lie[:,None])
+        w=ss(.12,.45,k); up=unit(up/np.maximum(k,1e-6)*w+alt*(1-w)); z=-f; R=np.stack([np.cross(up,z),up,z],2); return R,g+el*.155+f*(.114+np.broadcast_to(off,(F,)))[:,None],el
+    def bend(s,D,p,m,A,pole):
+        """a leg bent so that the ankle comes to A, the knee toward `pole`; the foot keeps its way"""
+        t,c,f,b=(BI[x+m] for x in('thigh_','calf_','foot_','ball_')); P=s.pos; la=np.linalg.norm(P[c]-P[t]); lb=np.linalg.norm(P[f]-P[c]); S=p[:,t]; d=A-S; L=np.linalg.norm(d,axis=1); L2=np.clip(L,.12,la+lb-.004); d=d/np.maximum(L,1e-6)[:,None]; A=S+d*L2[:,None]; e=unit(pole-d*(pole*d).sum(1,keepdims=True)); ca=np.clip((la*la+L2*L2-lb*lb)/(2*la*L2),-1,1); K=S+(d*ca[:,None]+e*np.sqrt(1-ca*ca)[:,None])*la
+        D[:,t]=arcs(mv(D[:,t],P[c]-P[t]),K-S)@D[:,t]; p[:,c]=K; D[:,c]=arcs(mv(D[:,c],P[f]-P[c]),A-K)@D[:,c]; o=p[:,f].copy(); p[:,f]=A; p[:,b]+=A-o
     def leg(s,D,p,m,at,pole,turn=0.):
         """a foot brought to `at` (the ankle), the knee toward `pole`"""
         t,c,f,b=(BI[x+m] for x in('thigh_','calf_','foot_','ball_')); P=s.pos; la=np.linalg.norm(P[c]-P[t]); lb=np.linalg.norm(P[f]-P[c]); S=p[:,t]; d=np.asarray(at,float)-S; L=np.linalg.norm(d,axis=1); L2=np.clip(L,.1,la+lb-.004); d=d/L[:,None]; e=np.asarray(pole,float)-d*(d@np.asarray(pole,float))[:,None]; e=unit(e); ca=np.clip((la*la+L2*L2-lb*lb)/(2*la*L2),-1,1); K=S+(d*ca[:,None]+e*np.sqrt(1-ca*ca)[:,None])*la; A=S+d*L2[:,None]
         D[:,t]=arcs(np.broadcast_to(P[c]-P[t],K.shape),K-S); p[:,c]=K; D[:,c]=arcs(np.broadcast_to(P[f]-P[c],K.shape),A-K); p[:,f]=A; D[:,f]=rotv(np.array([0,turn,0.])); D[:,b]=D[:,f]; p[:,b]=A+mv(D[:,f],P[b]-P[f])
-    def run(s,D,p,loop,blade=None,far=None,shield=None,field=None,free='',steps=38,main='r'):
-        """D, p are changed in place. blade: points of the weapon in its own space (grip at 0, +Y the point) and its
-        way in the fist (F,3,3); far: where the left hand holds the shaft; shield: outline points; free: hands left alone"""
-        F=len(D); out={}; st={}; o='l' if main=='r' else 'r'
+    def eased(s,D,p,loop,most_=100.):
+        """the thighs never fold so far on the belly that no skirt could follow: the leg is let down, and stretched along
+        the ground if there is no room below"""
+        F=len(D); q=np.arange(F)
+        for m in 'lr':
+            t,c,f=(BI[x+m] for x in('thigh_','calf_','foot_')); u0=unit(s.pos[c]-s.pos[t]); A0=p[:,f].copy(); K0=unit(p[:,c]-p[:,t]); A=A0.copy()
+            fold=lambda:np.degrees(np.arccos(np.clip((unit(np.einsum('fji,fj->fi',D[:,0],p[:,c]-p[:,t]))*u0).sum(1),-1,1)))
+            if fold().max()<=most_: continue
+            for it in range(14):
+                e=np.maximum(fold()-most_,0)
+                if e.max()<1: break
+                k=p[:,c]-p[:,t]; ax=np.cross(k,-D[:,0,:,1]); ax=ax/np.maximum(np.linalg.norm(ax,axis=1,keepdims=True),1e-6); Q=rotv(ax*np.radians(np.minimum(e,25))[:,None]*.8); h=p[:,t]; A=h+mv(Q,p[:,f]-h); low=A[:,1]<.10; flat=unit((A-h)*[1,0,1]); A=np.where(low[:,None],np.stack([A[:,0],np.full(F,.10),A[:,2]],1)+flat*(.05*(e>1))[:,None],A); s.bend(D,p,m,A,mv(Q,unit(k)*.4)+UP*.15*low[:,None])
+            d=smooth(p[:,f]-A0,1.2,loop); s.bend(D,p,m,A0+d,unit(p[:,c]-p[:,t]))
+    def laid(s,D,p,loop):
+        """who falls, lies or sits: the ground bears him, nothing of him goes under it. Returns how much he lies (0..1)"""
+        s.eased(D,p,loop,90.); F=len(D); least=lambda ks,ts,na=12:np.min([s.skin(D,p,k,ts,na)[0][...,1].min(1) for k in ks],0)
+        for it in range(4):
+            tr=np.minimum(np.minimum(least(('hips','belly','waist','chest'),(-.12,0,.12)),least(('head',),(0,.1,.2,.3))),least(('thigh_l','thigh_r'),(.1,.35,.6,.9))); tr=np.minimum(tr,least(('calf_l','calf_r'),(0.,.12)))
+            ft=[least(('foot_'+m,),(-.4,0,.5,1.)) for m in 'lr']; down=ss(.30,.08,tr)
+            low=np.minimum(tr,np.minimum(*ft)*(1-down)+tr*down); y=-low
+            if loop: y=np.full(F,y.max())
+            else:
+                y=np.maximum(y,np.maximum(np.r_[y[1:],y[-1:]],np.r_[y[:1],y[:-1]])*.5+y*.5); y=smooth(y,1.2,False)
+            p[...,1]+=y[:,None]
+            for m in 'lr':
+                f,c,t=(BI[x+m] for x in('foot_','calf_','thigh_')); low=np.minimum(least(('foot_'+m,),(-.4,0,.5,1.)),least(('calf_'+m,),(.55,.85))); up=np.maximum(.004-low,0); up=smooth(up,.8,loop) if up.max()>0 else up
+                kn=np.clip(.004-least(('calf_'+m,),(0.,.12)),0,.05); pole=unit(p[:,c]-p[:,t])*.2+UP*kn[:,None]; s.bend(D,p,m,p[:,f]+UP*up[:,None],pole)
+        return ss(.62,.30,p[:,BI['spine_03'],1])
+    def through(s,R,T,X,hand,rad=.012):
+        """a weapon or an arm (points X along it, in order, hand first or not) against the shield: where it goes through the
+        board, the shortest way out: round an edge, or back to the side of the hand. Returns depth, way out, point"""
+        Z=s.get('shield'); F,n=X.shape[:2]; o=np.zeros(F); W=np.zeros((F,3)); at=np.zeros(F,int)
+        if Z is None: return o,W,at
+        oc=Z[0]<8; a,b=np.nonzero(oc); xs=-.48+.04*(np.arange(24)+.5); ys=-.64+.04*(np.arange(32)+.5); mid=(Z[0]+Z[1])/2; A=np.stack([np.ones(len(a)),xs[a]**2],1); k=np.linalg.lstsq(A,mid[a,b],rcond=None)[0]; th=.5*np.percentile((Z[1]-Z[0])[oc],80)+rad
+        x0,x1=xs[a].min()-.02-rad,xs[a].max()+.02+rad; y0,y1=ys[b].min()-.02-rad,ys[b].max()+.02+rad
+        # the pointed foot of a shield: how wide it is at each height
+        wl=np.array([np.min(xs[oc[:,j]]) if oc[:,j].any() else 0. for j in range(32)])-.02-rad; wr=np.array([np.max(xs[oc[:,j]]) if oc[:,j].any() else 0. for j in range(32)])+.02+rad
+        q=np.einsum('fji,fnj->fni',R,X-T[:,None]); zz=q[...,2]-(k[0]+k[1]*np.clip(np.abs(q[...,0]),0,.4)**2); f=np.arange(F); hs=np.sign(np.einsum('fji,fj->fi',R,hand-T)[:,2]+1e-9)
+        # where the line passes from one side to the other
+        s0,s1=zz[:,:-1],zz[:,1:]; cr=(s0>0)!=(s1>0); w=(s0/np.where(np.abs(s0-s1)<1e-9,1e-9,s0-s1))[...,None]; C=q[:,:-1]*(1-w)+q[:,1:]*w; j=np.clip(((C[...,1]+.64)/.04).astype(int),0,31); inn=cr&(C[...,1]>y0)&(C[...,1]<y1)&(C[...,0]>wl[j])&(C[...,0]<wr[j])
+        hit=inn.any(1); i=inn.argmax(1); c=C[f,i]; jj=j[f,i]; far=np.where((zz*hs[:,None]<0)&(q[...,0]>x0)&(q[...,0]<x1)&(q[...,1]>y0)&(q[...,1]<y1),np.abs(zz),0).max(1)+th
+        cost=np.stack([wr[jj]-c[:,0],c[:,0]-wl[jj],y1-c[:,1],(c[:,1]-y0)*1.3,far],1); cs=np.where(hit[:,None],cost,.0); wt=gaussian_filter1d(hit.astype(float),2.,axis=0)[:,None]+1e-6; cs=gaussian_filter1d(cs,2.,axis=0)/wt; pick=cs.argmin(1); way=np.array([[1.,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1]])[pick]; way=np.where((pick==4)[:,None],way*hs[:,None],way)
+        o=np.where(hit,cost[f,pick],0); W=np.einsum('fij,fj->fi',R,way); at=i
+        # not through it, but too near its face
+        j2=np.clip(((q[...,1]+.64)/.04).astype(int),0,31); near=(q[...,1]>y0)&(q[...,1]<y1)&(q[...,0]>wl[j2])&(q[...,0]<wr[j2]); d=np.where(near,th-np.abs(zz),0); d=np.maximum(d,0); e=d.argmax(1); g=(~hit)&(d[f,e]>0); o=np.where(g,d[f,e],o); W=np.where(g[:,None],R[:,:,2]*np.sign(zz[f,e])[:,None],W); at=np.where(g,e,at); return o,W,at
+    def settle(s,D,p,lie,others,loop):
+        """the best way for the shield to sit on the arm, frame by frame, tried out: turned round the forearm, tilted, off
+        it, so that neither the body nor his own arm goes through it, and without jumps"""
+        F=len(D); q=np.arange(F); cs=[(a,b,c) for a in np.linspace(-1.1,1.1,12) for b in(.02,.12,.22,.34,.48,.62) for c in(0.,.03)]; C_=len(cs); B_=V.spread(s.get('off'),34); Z=s.get('shield'); cost=np.zeros((F,C_)); X=[]
+        Xu=s.skin(D,p,'uarm_l',(.35,.6,.8,.95),8,-.004)[0]; Xf=np.concatenate([s.skin(D,p,'fore_l',(.1,.4,.7,1.),8,-.020)[0],s.skin(D,p,'hand_l',(.5,1.),6,-.016)[0]],1)
+        for i,(a,b,c) in enumerate(cs):
+            R,T,_=s.strap(D,p,a,b,c,lie); X.append(T[:,None]+np.einsum('fij,nj->fni',R,B_))
+            for Y,k in((Xu,1.3),(Xf,1.)):
+                u=np.einsum('fji,fnj->fni',R,Y-T[:,None]); x=((u[...,0]+.48)/.04).astype(int); y=((u[...,1]+.64)/.04).astype(int); ok=(x>=0)&(x<24)&(y>=0)&(y<32); zt=np.where(ok,Z[1][np.clip(x,0,23),np.clip(y,0,31)],-9); pen=np.where((zt>-8)&(zt-u[...,2]<.35),np.maximum(zt+.004-u[...,2],0),0); cost[:,i]+=k*pen.max(1)
+            cost[:,i]+=.016*abs(a)+.030*abs(b-.17)+.25*c
+        X=np.concatenate(X,1); d,n=s.deep(D,p,X,tuple(x for x in TRUNK if x!='clav_l')+LEGS,.008); d2,_=others(X,.004); d=np.maximum(np.maximum(d,d2),0).reshape(F,C_,-1); cost+=d.max(2)
+        cv=np.array(cs); step=.05*np.abs(cv[:,None,0]-cv[None,:,0])+.06*np.abs(cv[:,None,1]-cv[None,:,1])+.4*np.abs(cv[:,None,2]-cv[None,:,2]); seq=np.r_[q,q,q] if loop else q; J=cost[seq[0]].copy(); back=[]
+        for f in seq[1:]: M=J[:,None]+step*2.; k=M.argmin(0); back.append(k); J=M[k,np.arange(C_)]+cost[f]
+        path=[int(J.argmin())]
+        for k in back[::-1]: path.append(int(k[path[-1]]))
+        path=np.array(path[::-1]); path=path[F:2*F] if loop else path; v=cv[path]; return smooth(v[:,0],1.6,loop),smooth(v[:,1],1.6,loop),smooth(v[:,2],1.6,loop)
+    def run(s,D,p,loop,blade=None,far=None,shield=False,horse=False,free='',steps=50,main='r',skirt=None,ground=True,lie=None):
+        """D, p are changed in place. blade: (points of the weapon in its own space, grip at 0, +Y the point; its way in the
+        fist (F,3,3)); far: where the other hand holds the shaft; shield: he has one on the left arm; skirt: (points, ways out)
+        of the cloth he wears; free: hands left alone; lie: how much he lies"""
+        from scipy.spatial.transform import Rotation as Ro
+        F=len(D); out={}; st={}; o='l' if main=='r' else 'r'; q=np.arange(F)
         for m in 'lr':
             G,_,_,_=s.fist(D,p,m); k=BI['hand_'+m]; st[m]=[G.copy(),D[:,k].copy(),unit(p[:,BI['lowerarm_'+m]]-p[:,BI['upperarm_'+m]])*.25]
-        if shield is not None and 'l' not in free: up=st['l'][0][:,1]-p[:,BI['spine_03'],1]; st['l'][0][:,1]-=.10*ss(-.22,.02,up)           # the rim below the eyes
-        G0={m:st[m][0].copy() for m in 'lr'}; H0={m:st[m][1].copy() for m in 'lr'}; phi=np.zeros(F); W=None
+        if shield and 'l' not in free: up=st['l'][0][:,1]-p[:,BI['spine_03'],1]; st['l'][0][:,1]-=.10*ss(-.22,.02,up)*(1-(lie if lie is not None else 0))           # the rim below the eyes
+        G0={m:st[m][0].copy() for m in 'lr'}; H0={m:st[m][1].copy() for m in 'lr'}; far0=far; fr_=None if far is None else np.full(F,float(far)); phi=np.zeros(F); tilt=np.full(F,.17); off=np.zeros(F); held=None
         if blade is not None:
-            pts,Rw=blade; loc=np.einsum('fji,fjk->fik',H0[main],Rw)        # the weapon in the space of the hand
+            pts,Rw=blade; loc=np.einsum('fji,fjk->fik',H0[main],Rw); y0,y1=pts[:,1].min(),pts[:,1].max(); rod=np.stack([np.zeros(48),np.linspace(y0,y1,48),np.zeros(48)],1); allp=np.vstack([pts,rod]); np_=len(pts)
+        board=s.get('off') if shield else None
+        def others(X,g,cloth=True):
+            d=np.full(X.shape[:2],-9.); n=np.zeros_like(X)
+            if ground: d=g+.004-X[...,1]; n=np.broadcast_to(UP,X.shape).copy()
+            if skirt is not None and cloth: d2,n2=nearest(X,*skirt); d2=d2+g; w=d2>d; d=np.where(w,d2,d); n=np.where(w[...,None],n2,n)
+            if horse: d2,n2=s.horse(X,g); w=d2>d; d=np.where(w,d2,d); n=np.where(w[...,None],n2,n)
+            return d,n
+        def most(a,b): w=b[0]>a[0]; return np.where(w,b[0],a[0]),np.where(w[...,None],b[1],a[1])
         def arm(m,k):
-            G,H,E=st[m]; s.place(D,p,m,G,H,E); a=p[:,BI['lowerarm_'+m]]; b=p[:,BI['hand_'+m]]; g=s.fist(D,p,m)[0]
-            t=np.array([0.,.3,.65,1.,1.3]); X=np.stack([a,a*.7+b*.3,a*.35+b*.65,b,g],1); r=np.array([.050,.050,.044,.040,.050])
-            d,n=s.deep(D,p,X,skip=('upper_l','fore_l','upper_r','fore_r')); d=np.maximum(d+r,0)
-            if field is not None: d2,n2=field(X,r); w=d2>d; d=np.where(w,d2,d); n=np.where(w[...,None],n2,n)
-            c=n*d[...,None]; w=np.array([.0,.25,.6,.9,1.]); i=(d*w).argmax(1); G+=.55*c[np.arange(F),i]*w[i][:,None]; w=np.array([1.,.7,.3,0,0]); i=(d*w).argmax(1); E+=2.2*c[np.arange(F),i]*w[i][:,None]*.25/.25
-            return c
+            G,H,E=st[m]; s.place(D,p,m,G,H,E); e='l' if m=='r' else 'r'; body=tuple(x for x in TRUNK if x!='clav_'+m)+LEGS; two=far is not None or main=='l'
+            Xf,tf=s.skin(D,p,'fore_'+m,(.15,.4,.65,.9)); Xh,th=s.skin(D,p,'hand_'+m,(.35,1.),6); Xu,tu=s.skin(D,p,'uarm_'+m,(.62,.82,1.)); X=np.concatenate([Xf,Xh],1); t=np.r_[tf,np.full(len(th),1.12)]
+            d,n=s.deep(D,p,X,body,.006); d,n=most((d,n),others(X,.004))
+            if not two and e not in free: d,n=most((d,n),s.deep(D,p,X,('uarm_'+e,'fore_'+e,'hand_'+e),.002))
+            du,nu=s.deep(D,p,Xu,('hips','belly','waist','chest','head'),-.012); du,nu=most((du,nu),others(Xu,.0)); d=np.maximum(d,0); du=np.maximum(du,0)
+            c=n*d[...,None]; w=ss(.0,1.,t); i=(d*w).argmax(1); G+=.55*c[q,i]*w[i][:,None]; w=1-ss(.2,1.05,t); i=(d*w).argmax(1); E+=2.2*c[q,i]*w[i][:,None]; i=du.argmax(1); E+=2.0*nu[q,i]*du[q,i][:,None]; G+=.12*nu[q,i]*du[q,i][:,None]
+            # the hand goes on from the forearm, as far as may be: a wrist does not break
+            hd=mv(D[:,BI['hand_'+m]],s.g[m][2]); fw=unit(p[:,BI['hand_'+m]]-p[:,BI['lowerarm_'+m]]); bent=ss(.45,-.2,(hd*fw).sum(1)); E+=(p[:,BI['hand_'+m]]-hd*.27-p[:,BI['lowerarm_'+m]])*.10*bent[:,None]
+            l=np.linalg.norm(E,axis=1,keepdims=True); st[m][2]=E*np.minimum(1,.5/np.maximum(l,1e-6))
         for k in range(steps):
             for m in 'lr':
                 if m not in free: arm(m,k)
-            if shield is not None:
-                R,T,el=s.strap(D,p,phi); X=T[:,None]+np.einsum('fij,nj->fni',R,shield); d,n=s.deep(D,p,X,skip=('upper_l','fore_l')); d=np.maximum(d+.012,0)
-                if field is not None: d2,n2=field(X,.01); w=d2>d; d=np.where(w,d2,d); n=np.where(w[...,None],n2,n)
-                i=d.argmax(1); q=np.arange(F); c=n[q,i]*d[q,i][:,None]; rr=X[q,i]-T; phi+=.5*(np.cross(rr,c)*el).sum(1)/np.maximum((rr*rr).sum(1),.03); st['l'][0]+=.40*c; st['l'][2]+=.3*c
+            if shield:
+                if k in(3,13,23,32,39): phi,tilt,off=s.settle(D,p,lie,others,loop)
+                R,T,el=s.strap(D,p,phi,tilt,off,lie); X=T[:,None]+np.einsum('fij,nj->fni',R,board); d,n=s.deep(D,p,X,tuple(x for x in TRUNK if x!='clav_l')+LEGS,.010); d,n=most((d,n),others(X,.006)); d=np.maximum(d,0)
+                i=d.argmax(1); c=n[q,i]*d[q,i][:,None]; rr=X[q,i]-T; st['l'][0]+=.42*c; st['l'][2]+=.35*c
             if blade is not None:
                 G,H,_=st[main]
-                if far is not None and o not in free and k: G=G+.6*(st[o][0]-held)-.5*(st[o][0]-s.fist(D,p,o)[0])       # the shaft follows what the other hand gives way, and comes to it where it cannot reach
-                Rn=np.einsum('fij,fjk->fik',H,loc); X=G[:,None]+np.einsum('fij,nj->fni',Rn,pts); sk=('upper_'+main,'fore_'+main)+(('upper_'+o,'fore_'+o) if far is not None else ()); d,n=s.deep(D,p,X,skip=sk)
-                if field is not None: d6,n6=s.deep(D,p,X,only=('hips',),grow=.065); w=d6>d; d=np.where(w,d6,d); n=np.where(w[...,None],n6,n)           # in the saddle the skirts stand out
-                d=np.maximum(d+.018,0)
-                if far is not None:
-                    # his own arms may lie along the shaft but not across it far from the hands
-                    d3,n3=s.deep(D,p,X,only=('upper_l','upper_r')); d3=np.maximum(d3-.015,0)*(np.abs(pts[:,1])>.12); w=d3>d; d=np.where(w,d3,d); n=np.where(w[...,None],n3,n)
-                if field is not None: d2,n2=field(X,.02); w=d2>d; d=np.where(w,d2,d); n=np.where(w[...,None],n2,n)
-                if shield is not None:
-                    q=np.einsum('fji,fnj->fni',R,X-T[:,None]); inn=(np.abs(q[...,0])<.27)&(np.abs(q[...,1])<.36); dz=.075-np.abs(q[...,2]-.02); d4=np.where(inn,np.maximum(dz,0),0); sg=np.sign(q[...,2]-.02+1e-6)
-                    # it stays on the side of the shield where its hand is
-                    hq=np.einsum('fji,fj->fi',R,G-T)[:,2]; sg=np.sign(hq)[:,None]*np.ones_like(sg); d4=np.where(inn,np.maximum(.06-sg*(q[...,2]-.01),0),0); d4=np.where(d4>.45,0,d4); w=d4>d; d=np.where(w,d4,d); n=np.where(w[...,None],np.einsum('fi,fn->fni',R[:,:,2],sg),n)
-                # nor does it run along his own forearm: the elbow goes off its line
-                f_=unit(p[:,BI['lowerarm_'+main]]-G); Y=Rn[:,:,1]; cc=(f_*Y).sum(1); st[main][2]=st[main][2]+unit(f_-Y*cc[:,None])*(.16*ss(.72,.95,np.abs(cc)))[:,None]
-                qf=np.arange(F)
-                for side in(pts[:,1]>=0,pts[:,1]<0):
+                if far is not None and o not in free and held is not None: G=G+.6*(st[o][0]-held)-.5*(st[o][0]-s.fist(D,p,o)[0])       # the shaft follows what the other hand gives way, and comes to it where it cannot reach
+                Rn=np.einsum('fij,fjk->fik',H,loc); X=G[:,None]+np.einsum('fij,nj->fni',Rn,allp); y=allp[:,1]; d,n=s.deep(D,p,X,TRUNK+LEGS,.010); d,n=most((d,n),others(X,.012))
+                d3,n3=s.deep(D,p,X,('uarm_'+main,),.006); d,n=most((d,n),(d3,n3)); d3,n3=s.deep(D,p,X,('fore_'+main,),.0); d,n=most((d,n),(np.where(np.abs(y)>.16,d3,-9.),n3))
+                if o not in free or main=='l':
+                    d3,n3=s.deep(D,p,X,('uarm_'+o,'fore_'+o),.004); d,n=most((d,n),(np.where(np.abs(y[None]-fr_[:,None])>.16,d3,-9.) if far is not None else d3,n3))
+                d=np.maximum(d,0)
+                if shield:
+                    v,wv,i=s.through(R,T,X[:,np_:],G); give=np.where(v>0,.5,0); c=wv*v[:,None]; d[q,np_+i]=np.where(v>0,np.maximum(v*.7,d[q,np_+i]),d[q,np_+i]); n[q,np_+i]=np.where((v>0)[:,None],wv,n[q,np_+i]); st['l'][0]-=.35*c*(v<.5)[:,None]
+                    e_=p[:,BI['lowerarm_'+main]]; line=e_[:,None]*(1-np.linspace(0,1.25,9))[None,:,None]+p[:,None,BI['hand_'+main]]*np.linspace(0,1.25,9)[None,:,None]; v,wv,i=s.through(R,T,line,e_,.055); c=wv*v[:,None]; G=G+.35*c; st['l'][0]-=.35*c*(v<.5)[:,None]
+                for side in(y>=0,y<0):
                     if not side.any(): continue
-                    dd=np.where(side,d,0); i=dd.argmax(1); c=n[qf,i]*dd[qf,i][:,None]; rr=X[qf,i]-G; L=np.maximum((rr*rr).sum(1),1e-4); lever=ss(.10,.30,np.sqrt(L)); w=np.cross(rr,c)/np.maximum(L,.04)[:,None]*(.62*lever)[:,None]; H=np.einsum('fij,fjk->fik',rotv(w),H); G=G+c*(.62*(1-.65*lever))[:,None]
+                    dd=np.where(side,d,0); i=dd.argmax(1); c=n[q,i]*dd[q,i][:,None]; rr=X[q,i]-G; L=np.maximum((rr*rr).sum(1),1e-4); lever=ss(.10,.30,np.sqrt(L)); w=np.cross(rr,c)/np.maximum(L,.04)[:,None]*(.62*lever)[:,None]; H=np.einsum('fij,fjk->fik',rotv(w),H); G=G+c*(.62*(1-.65*lever))[:,None]
+                # he gives way, he does not turn his weapon about
+                rv=Ro.from_matrix(np.einsum('fij,fkj->fik',H,H0[main])).as_rotvec(); l=np.linalg.norm(rv,axis=1); mx=.55 if lie is None else .55+1.1*lie; H=np.where((l>mx)[:,None,None],np.einsum('fij,fjk->fik',rotv(rv*(mx/np.maximum(l,1e-6))[:,None] if np.ndim(mx) else rv*(mx/np.maximum(l,1e-6))[:,None]),H0[main]),H); g_=G-G0[main]; l=np.linalg.norm(g_,axis=1); mx=.24 if lie is None else .24+.3*lie; G=G0[main]+g_*np.minimum(1,mx/np.maximum(l,1e-6))[:,None]
                 st[main][0]=G; st[main][1]=H; Rn=np.einsum('fij,fjk->fik',H,loc)
-                if far is not None and 'l' not in free:
-                    y=Rn[:,:,1]; st['l'][0]=G+y*far; held=st['l'][0].copy(); a=np.einsum('fij,j->fi',st['l'][1],s.g['l'][1]); sg=np.sign((a*y).sum(1))[:,None]; st['l'][1]=np.einsum('fij,fjk->fik',arcs(a,y*sg),st['l'][1])
-            if k in(8,18,27,36):
+                if far is not None and o not in free:
+                    yy=Rn[:,:,1]
+                    if far0<0 and lie is None:
+                        # both hands work before the chest: the one on the butt slides up the shaft rather than go behind him
+                        b=BI['spine_03']; hz=lambda q:np.einsum('fji,fj->fi',D[:,b],q-p[:,b])[:,2]; G=G+D[:,b,:,2]*np.minimum(-.10-hz(G),0)[:,None]*.35; st[main][0]=G; a_=hz(G); sl=np.einsum('fj,fj->f',D[:,b,:,2],yy); w_=np.where(sl<-.05,np.clip((-.12-a_)/np.minimum(sl,-.05),far0,-.13),far0); fr_=smooth(np.maximum(w_,far0),1.2,loop)
+                    st[o][0]=G+yy*fr_[:,None]; held=st[o][0].copy(); a=np.einsum('fij,j->fi',st[o][1],s.g[o][1]); sg=np.sign((a*yy).sum(1))[:,None]; st[o][1]=np.einsum('fij,fjk->fik',arcs(a,yy*sg),st[o][1])
+            if k in SOOTHE and k<steps-6:
                 # no jerks: what he gives way is spread over the frames before and after
-                sig={8:1.8,18:1.4,27:1.2,36:1.1}[k]
+                sig=SOOTHE[k]
                 for m in 'lr':
                     if m in free: continue
-                    st[m][0]=G0[m]+smooth(st[m][0]-G0[m],sig,loop); st[m][2]=smooth(st[m][2],sig,loop); Q=np.einsum('fij,fkj->fik',st[m][1],H0[m]); from scipy.spatial.transform import Rotation as Ro
-                    rv=smooth(Ro.from_matrix(Q).as_rotvec(),sig,loop); st[m][1]=np.einsum('fij,fjk->fik',rotv(rv),H0[m])
-                phi=smooth(phi,sig,loop)
-                if far is not None and o not in free: held=st[o][0].copy()
+                    st[m][0]=G0[m]+smooth(st[m][0]-G0[m],sig,loop); st[m][2]=smooth(st[m][2],sig,loop); Q=np.einsum('fij,fkj->fik',st[m][1],H0[m]); rv=smooth(Ro.from_matrix(Q).as_rotvec(),sig,loop); st[m][1]=np.einsum('fij,fjk->fik',rotv(rv),H0[m])
+                if held is not None: held=st[o][0].copy()
+        # nothing jumps: hands and elbows go smoothly from frame to frame
+        sg=.8 if lie is None else 1.5
+        for m in 'lr':
+            if m in free: continue
+            G,H,E=st[m]; s.place(D,p,m,G,H,E); rv=Ro.from_matrix(np.einsum('fij,fkj->fik',H,H0[m])).as_rotvec(); G=G0[m]+smooth(G-G0[m],sg,loop); H=np.einsum('fij,fjk->fik',rotv(smooth(rv,sg,loop)),H0[m]); S=p[:,BI['upperarm_'+m]]; dr=unit(p[:,BI['hand_'+m]]-S); e=p[:,BI['lowerarm_'+m]]-S; e=e-dr*(e*dr).sum(1,keepdims=True); e=smooth(e,1.2 if lie is None else 2.2,loop); st[m]=[G,H,e*.5/np.maximum(np.linalg.norm(e,axis=1,keepdims=True),1e-4)]
         for m in 'lr':
             if m not in free: s.place(D,p,m,*st[m])
-        if shield is not None: R,T,_=s.strap(D,p,phi); out['shield']=(R,T)
+        if shield: R,T,_=s.strap(D,p,phi,tilt,off,lie); out['shield']=(R,T)
         if blade is not None: out['blade']=np.einsum('fij,fjk->fik',D[:,BI['hand_'+main]],loc)
         return out
+SOOTHE={9:1.8,18:1.5,27:1.2,35:1.0,41:.8}
 # ---------------------------------------------------------------- cloth that hangs: skirts and cloaks
 # a skirt is eight panels hinged at the belt, each swinging out its own way; a point follows the two nearest
 PANELS=[('sk_fm',(0.,-1.),(0.,-.150)),('sk_fl',(-.26,-.966),(-.100,-.140)),('sk_sl',(-1.,0.),(-.180,.0)),('sk_bl',(-.26,.966),(-.100,.140)),('sk_bm',(0.,1.),(0.,.150)),('sk_br',(.26,.966),(.100,.140)),('sk_sr',(1.,0.),(.180,.0)),('sk_fr',(.26,-.966),(.100,-.140))]
@@ -125,62 +228,100 @@ PANG=np.arctan2([z for _,_,(x,z) in PANELS],[x for _,_,(x,z) in PANELS])
 def panel_weights(x,z):
     """(n,8): how much each panel carries a point of the skirt that stands at x, z when at rest"""
     a=np.arctan2(z,x); o=np.zeros((len(a),8)); n=np.argsort(PANG); g=PANG[n]; k=np.searchsorted(g,a,'right')-1; lo=n[k%8]; hi=n[(k+1)%8]; w=((a-g[k%8])%(2*np.pi))/((g[(k+1)%8]-g[k%8])%(2*np.pi)); w=w*w*(3-2*w); i=np.arange(len(a)); o[i,lo]=1-w; o[i,hi]=w; return o
-# the horse under a rider, as he stands; every mount is about as wide where the legs go
-HORSE=[((0,1.02,-.55),(0,1.02,.70),.335,.345),((0,1.27,-.50),(0,1.27,.72),.285,.300),((0,1.38,-.66),(0,1.93,-1.08),.19,.13),((0,1.97,-1.12),(0,1.72,-1.50),.12,.09),((0,1.60,-.27),(0,1.62,-.30),.075,.075),((-.07,1.57,.30),(.07,1.57,.30),.115,.115)]
-def on_horse(X,grow=0.):
-    X=np.asarray(X,float); best=np.full(X.shape[:-1],-9.); N=np.zeros_like(X); g=np.broadcast_to(np.asarray(grow,float),X.shape[-2:-1])
-    for a,b,ra,rb in HORSE:
-        a,b=np.array(a,float),np.array(b,float); u=b-a; L=np.linalg.norm(u); u/=L; h=np.clip((X-a)@u,0,L); e=X-a-h[...,None]*u; d=np.linalg.norm(e,axis=-1); dep=ra+(rb-ra)*h/L-d; w=dep>best; best=np.where(w,dep,best); N=np.where(w[...,None],unit(e),N)
-    return np.maximum(best+g,0),N
+def most(a,b): w=b[0]>a[0]; return np.where(w,b[0],a[0]),np.where(w[...,None],b[1],a[1])
 class Hang:
-    """cloth: sk = (rest points, weights on the panels) of a skirt; ck = (rest points, share of the lower half) of a cloak"""
-    def __init__(s,cl,sk,ck,sheath): s.c=cl; s.sk=sk; s.ck=ck; s.sheath=sheath; s.pos=cl.pos
+    """cloth: skirts, cloaks, and the scabbard, for the kind of soldier that `cl` holds"""
+    def __init__(s,cl): s.c=cl; s.pos=cl.pos; s._s={}
+    def ropes(s):
+        """the innermost cloth, with its share of the panels; the outside, as a net of points"""
+        k=s.c.kit
+        if k not in s._s:
+            P=s.c.get('skirt_in'); P=P[P[:,1]<BELT-.015]; O=s.c.get('skirt_out'); s._s[k]=(P,panel_weights(P[:,0],P[:,2]),O,panel_weights(O[...,0].ravel(),O[...,2].ravel()).reshape(O.shape[:2]+(8,))*(O[...,1:2]<BELT))
+        return s._s[k]
+    def cloth(s,D,p,panels,which=None):
+        """the outside of the skirts in each frame: (F,n,3) points and ways out"""
+        _,_,O,W=s.ropes()
+        if which: O=s.c.get(which); W=panel_weights(O[...,0].ravel(),O[...,2].ravel()).reshape(O.shape[:2]+(8,))*(O[...,1:2]<BELT)
+        b=BI['pelvis']; F=len(D); X=np.zeros((F,)+O.shape); hz=HINGES[:8]; rest=1-W.sum(2)
+        for k,(R,T) in enumerate(panels): X+=W[None,:,:,k,None]*(np.einsum('fij,abj->fabi',R,O-hz[k])+T[:,None,None])
+        X+=rest[None,:,:,None]*(np.einsum('fij,abj->fabi',D[:,b],O-s.pos[b])+p[:,None,None,b]); da=np.roll(X,-1,1)-np.roll(X,1,1); dy=np.concatenate([X[:,:,1:],X[:,:,-1:]],2)-np.concatenate([X[:,:,:1],X[:,:,:-1]],2); N=np.cross(dy,da); N=unit(N); c=X.mean((1,2),keepdims=True)
+        if ((X-c)*N).sum(-1).mean()<0: N=-N
+        return X.reshape(F,-1,3),N.reshape(F,-1,3)
     def skirt(s,D,p,loop,horse=False,floor=False):
-        # who lies down has the ground under his skirts: there they only fall over his legs
-        F=len(D); P,W=s.sk; b=BI['pelvis']; R=D[:,b]; o=p[:,b]; hz=HINGES[:8]
-        gl=-np.einsum('fji,j->fi',R,UP); out=np.einsum('fi,ki->fk',gl,WAY); dn=-gl[:,1:2]; grav=np.degrees(np.arctan2(out,np.maximum(dn,.05))); flare=np.array([9.,9.,11.,9.,9.,9.,11.,9.]); lo=-14.; hi=80. if floor else 92.; th0=np.clip(grav*(.35 if floor else .75)-flare*.55,lo,30. if floor else 60.); th=th0.copy(); act=W>1e-3
+        F=len(D); P,W,_,_=s.ropes(); b=BI['pelvis']; R=D[:,b]; o=p[:,b]; hz=HINGES[:8]
+        if floor: k=P[:,1]>.66; P,W=P[k],W[k]          # beyond the knee it cannot follow: it is short enough
+        gl=-np.einsum('fji,j->fi',R,UP); out=np.einsum('fi,ki->fk',gl,WAY); dn=-gl[:,1:2]; grav=np.degrees(np.arctan2(out,np.maximum(dn,.05))); flare=np.array([9.,9.,11.,9.,9.,9.,11.,9.]); lo=-55. if floor else -24.; hi=np.array([128.,128.,96.,96.,100.,96.,96.,128.]) if floor else 100.; th0=np.clip(grav*(.6 if floor else .75)-flare*.55,lo,60.)
+        # the leg is inside: the cloth starts from where the thigh has carried it
+        lb=np.full((F,8),-90.)
+        for m,sx in(('l',-1),('r',1)):
+            t,c=BI['thigh_'+m],BI['calf_'+m]; u0=unit(s.pos[c]-s.pos[t]); u=unit(np.einsum('fji,fj->fi',R,p[:,c]-p[:,t]))
+            for k in range(8):
+                x=WAY[k,0]*sx
+                if x<-.1: continue
+                a=np.degrees(np.arctan2(u@WAY[k],-u[:,1])-np.arctan2(u0@WAY[k],-u0[1])); near=(u@WAY[k])/np.maximum(np.hypot(u[:,0],u[:,2]),1e-6); lb[:,k]=np.maximum(lb[:,k],np.where((near>.75)&(np.hypot(u@WAY[k],u[:,1])>.35),a,-90)*(1. if x>.1 else .92)-4)
+        # who sits low has them spread on the ground around him, not hanging into it
+        if floor: hh=np.einsum('fj,kj->fk',R[:,1],hz-s.pos[b])+o[:,1:2]; spread_=grav+np.degrees(np.arccos(np.clip((hh-.012)/.42,0,1))); th0=np.where(out<.5,np.maximum(th0,spread_),th0)
+        th0=np.clip(np.maximum(th0,lb),lo,hi); th=th0.copy(); lev=ss(.05,.16,BELT-P[:,1]); f3=lambda x:np.maximum(x,np.maximum(np.roll(x,1,0) if loop else np.r_[x[:1],x[:-1]],np.roll(x,-1,0) if loop else np.r_[x[1:],x[-1:]])); last=60
         def at(th):
             Q=rotv(TANG[None]*np.radians(th)[...,None]); X=np.zeros((F,len(P),3)); parts=[]
             for k in range(8):
                 r=np.einsum('fij,nj->fni',Q[:,k],P-hz[k]); parts.append(r); X+=W[None,:,k,None]*(r+hz[k])
             return X,parts
-        # near the belt a panel cannot give way, and need not: the thigh hardly moves there
-        lev=ss(.09,.20,BELT-P[:,1]); f3=lambda x:np.maximum(x,np.maximum(np.roll(x,1,0) if loop else np.r_[x[:1],x[:-1]],np.roll(x,-1,0) if loop else np.r_[x[1:],x[-1:]])); last=46
         for it in range(last):
-            X,r=at(th); w=np.einsum('fij,fnj->fni',R,X-s.pos[b])+o[:,None]; d,n=s.c.deep(D,p,w,only=('leg_l','leg_r'),grow=.004); d=np.maximum(d,0)*lev
-            d5,n5=s.c.deep(D,p,w,only=('hips',),grow=-.050); d5=np.maximum(d5,0)*lev; k=d5>d; d=np.where(k,d5,d); n=np.where(k[...,None],n5,n)
-            if horse: d2,n2=on_horse(w,.012); d2=d2*lev; k=d2>d; d=np.where(k,d2,d); n=np.where(k[...,None],n2,n)
-            nl=np.einsum('fji,fnj->fni',R,n); g=np.stack([np.einsum('fnj,fnj->fn',np.cross(TANG[k],r[k]),nl)*W[None,:,k] for k in range(8)],2); q=d/np.maximum((g*g).sum(2),1.2e-2)
-            step=np.degrees(q[...,None]*np.maximum(g,0)).max(1)
+            X,r=at(th); w=np.einsum('fij,fnj->fni',R,X-s.pos[b])+o[:,None]; d,n=s.c.deep(D,p,w,('thigh_l','calf_l','thigh_r','calf_r') if not floor else ('thigh_l','thigh_r'),.026 if horse else .016); d=np.maximum(d,0)*lev; d5,n5=s.c.deep(D,p,w,('hips',),-.045 if not floor else -.02); d,n=most((d,n),(np.maximum(d5,0)*lev,n5))
+            if horse: d2,n2=s.c.horse(w,.008); d,n=most((d,n),(d2*lev,n2))
+            nl=np.einsum('fji,fnj->fni',R,n); J=[np.cross(TANG[k],r[k]) for k in range(8)]; g=np.stack([np.einsum('fnj,fnj->fn',J[k],nl)*W[None,:,k] for k in range(8)],2); q=d/np.maximum((g*g).sum(2),1.2e-2); step=np.degrees(q[...,None]*np.maximum(g,0)).max(1)
+            if floor:
+                # the ground lifts what would hang into it, or presses it to him
+                e=np.maximum(.008-w[...,1],0); gu=np.einsum('fji,j->fi',R,UP); g=np.stack([np.einsum('fnj,fj->fn',J[k],gu)*W[None,:,k] for k in range(8)],2); q=e/np.maximum((g*g).sum(2),1.2e-2); z=np.degrees(q[...,None]*g); z=z.max(1)+z.min(1)*(out>=.5); step=step+np.where(step>1.5,np.maximum(z,0),z)
             # its weight brings it down, the leg pushes it up
-            fall=.16*(th-th0) if it<30 else 0.; th=np.clip(th+np.minimum(step,12.)*.8-fall*(step<.3),lo,hi)
-            if it in(16,30): th=np.maximum(smooth(f3(th),1.0,loop),th0)
-        th=smooth(th,.8,loop); Q=rotv(TANG[None]*np.radians(th)[...,None]); s.left=float(np.percentile(d,99.9))
-        Rw=np.einsum('fij,fkjl->fkil',R,Q); T=np.einsum('fij,kj->fki',R,hz-s.pos[b])+o[:,None]; return [(Rw[:,k],T[:,k]) for k in range(8)]
-    def cloak(s,D,p,loop,horse=False,floor=False,sheath=None):
+            fall=.16*(th-th0) if it<34 else 0.; th=np.clip(th+np.clip(step,-12.,12.)*.8-fall*(np.abs(step)<.3),lo,hi)
+            if it in(18,34,46): th=np.maximum(smooth(f3(th) if not floor else th,1.0 if it<40 else .6,loop),np.minimum(th0,th))
+        th=smooth(th,1.4 if floor else .7,loop); Q=rotv(TANG[None]*np.radians(th)[...,None]); s.left=float(np.percentile(d,99.9)); Rw=np.einsum('fij,fkjl->fkil',R,Q); T=np.einsum('fij,kj->fki',R,hz-s.pos[b])+o[:,None]; return [(Rw[:,k],T[:,k]) for k in range(8)]
+    def cloak(s,D,p,loop,horse=False,floor=False,panels=None):
         """two lengths of cloth, one hinged at the shoulders, the other to the first at the height of the belt"""
-        F=len(D); P,low=s.ck; b=BI['spine_03']; R=D[:,b]; o=p[:,b]; ha,hb=HINGES[8],HINGES[9]; X0=np.array([1.,0,0])
-        gl=-np.einsum('fji,j->fi',R,UP); g=np.degrees(np.arctan2(gl[:,2],np.maximum(-gl[:,1],.05))); A=np.clip(g*(.3 if floor else .85),-12,30 if floor else 75); B_=np.zeros(F); A0=A.copy()
-        for it in range(0 if floor else 30):
+        F=len(D); under=s.cloth(D,p,panels,'skirt_cloaked') if panels is not None and s.c.get('skirt_cloaked') is not None else None; P=s.c.get('cloak'); P=np.array([[0,.9,.3]]) if P is None else P[(P[:,1]<1.32)&(P[:,2]>.03)]
+        if horse: P=P[P[:,1]>.78]          # who rides wears it short
+        low=ss(1.06,.86,P[:,1]); lev=ss(.10,.28,1.40-P[:,1]); b=BI['spine_03']; R=D[:,b]; o=p[:,b]; ha,hb=HINGES[8],HINGES[9]; X0=np.array([1.,0,0])
+        gl=-np.einsum('fji,j->fi',R,UP); g=np.degrees(np.arctan2(gl[:,2],np.maximum(-gl[:,1],.05))); A=np.clip(g*.85,-12,75); B_=np.zeros(F); A0=np.clip(A,-12,20) if floor else A.copy(); tgt=np.maximum(g,0)*.9
+        if floor:
+            # who sits low has the lower half of it lying behind him on the grass
+            A=A0.copy(); yb=(mv(R,mv(rotv(X0[None]*-np.radians(A)[:,None]),hb-ha)+ha-s.pos[b])+o)[:,1]; a=np.degrees(np.arccos(np.clip((yb-.02)/.52,0,1)))
+            # on the grass it can go two ways, away from him or along him: the one that stays out of him, without a leap
+            t=np.stack([g+a,g-a],1); cost=np.maximum(t-115,0)+np.maximum(-15-t,0)+.05*np.abs(t); J=cost[0]; back=[]
+            for f in range(1,F): M=J[:,None]+4.*np.abs(t[f][None]-t[f-1][:,None]); k=M.argmin(0); back.append(k); J=M[k,[0,1]]+cost[f]
+            k=int(J.argmin()); way=[k]
+            for q in back[::-1]: k=int(q[k]); way.append(k)
+            tgt=smooth(np.clip(t[np.arange(F),way[::-1]],-15,115),1.5,loop); B_=np.clip(tgt-A,-90,110)
+        for it in range(44 if not floor else 60):
             Qa=rotv(X0[None]*-np.radians(A)[:,None]); Qb=np.einsum('fij,fjk->fik',Qa,rotv(X0[None]*-np.radians(B_)[:,None])); ra=np.einsum('fij,nj->fni',Qa,P-ha); mb=np.einsum('fij,j->fi',Qa,hb-ha); rb=np.einsum('fij,nj->fni',Qb,P-hb)+mb[:,None]; r=ra*(1-low[None,:,None])+rb*low[None,:,None]; X=r+ha; w=np.einsum('fij,fnj->fni',R,X-s.pos[b])+o[:,None]
-            d,n=s.c.deep(D,p,w,skip=('head','fore_l','fore_r'),grow=.012); d=np.maximum(d,0)
-            if horse: d2,n2=on_horse(w,.02); k=d2>d; d=np.where(k,d2,d); n=np.where(k[...,None],n2,n)
-            if d.max()<.003: break
-            nl=np.einsum('fji,fnj->fni',R,n); ga=np.einsum('fnj,fnj->fn',np.cross(-X0,r),nl); gb=np.einsum('fnj,fnj->fn',np.cross(-X0,rb-mb[:,None]),nl)*low; q=d/np.maximum(ga*ga+gb*gb,6e-3); A=A+np.minimum(np.degrees((q*np.maximum(ga,0)).max(1)),10)*.55; B_=B_+np.minimum(np.degrees((q*np.maximum(gb,0)).max(1)),14)*.55
-            # below, it falls back toward the ground
-            if it<20: B_=B_-.10*np.clip(A+B_-np.maximum(g,0)*.9,0,40)
-            A=np.clip(A,-12,110); B_=np.clip(B_,-70,100)
-            if it in(10,18,24): A=np.maximum(smooth(A,1.4,loop),A0); B_=smooth(B_,1.4,loop)
-        A=smooth(A,1.,loop); B_=smooth(B_,1.,loop); Qa=rotv(X0[None]*-np.radians(A)[:,None]); Qb=np.einsum('fij,fjk->fik',Qa,rotv(X0[None]*-np.radians(B_)[:,None])); mb=np.einsum('fij,j->fi',Qa,hb-ha)
+            d,n=s.c.deep(D,p,w,('hips','belly','waist','chest','thigh_l','calf_l','foot_l','thigh_r','calf_r','foot_r'),.008)
+            if under is not None: d,n=most((d,n),nearest(w,*under,deep_=.12))
+            if horse: d,n=most((d,n),s.c.horse(w,.015))
+            d=np.maximum(d,0)*lev; nl=np.einsum('fji,fnj->fni',R,n); Ja=np.cross(-X0,r); Jb=np.cross(-X0,rb-mb[:,None])*low[None,:,None]; ga=(Ja*nl).sum(2); gb=(Jb*nl).sum(2); q=d/np.maximum(ga*ga+gb*gb,6e-3); sa=np.minimum(np.degrees((q*np.maximum(ga,0)).max(1)),10); sb=np.minimum(np.degrees((q*np.maximum(gb,0)).max(1)),14)
+            if floor:
+                e=np.maximum(.010-w[...,1],0); gu=np.einsum('fji,j->fi',R,UP)[:,None]; ga=(Ja*gu).sum(2); gb=(Jb*gu).sum(2); q=e/np.maximum(ga*ga+gb*gb,6e-3); z=np.degrees(q*ga); sa=sa+.3*np.clip(z.max(1)+z.min(1),-10,10); z=np.degrees(q*gb); sb=sb+np.clip(z.max(1)+z.min(1),-14,14)
+            A=A+sa*.55; B_=B_+sb*.55
+            # its weight brings it back; below, it falls toward the ground
+            if it<30: A=A-.10*np.maximum(A-A0,0)*(sa<.3)
+            if it<26: B_=B_-.10*np.clip(A+B_-tgt,0,40)
+            A=np.clip(A,-25,110); B_=np.clip(B_,-90,110)
+            if it in(12,22,32): A=smooth(A,1.4,loop) if floor else np.maximum(smooth(A,1.4,loop),A0); B_=smooth(B_,1.4,loop)
+        A=smooth(A,2. if floor else 1.1,loop); B_=smooth(B_,2. if floor else 1.1,loop); Qa=rotv(X0[None]*-np.radians(A)[:,None]); Qb=np.einsum('fij,fjk->fik',Qa,rotv(X0[None]*-np.radians(B_)[:,None])); mb=np.einsum('fij,j->fi',Qa,hb-ha)
         return [(np.einsum('fij,fjk->fik',R,Qa),mv(R,ha-s.pos[b])+o),(np.einsum('fij,fjk->fik',R,Qb),mv(R,mb+ha-s.pos[b])+o)]
-    def side(s,D,p,loop,horse=False,floor=False):
-        """the scabbard: swings from the belt, off the leg"""
-        F=len(D); b=BI['pelvis']; R=D[:,b]; o=p[:,b]; h=HINGES[10]; P=s.sheath; gl=-np.einsum('fji,j->fi',R,UP); w=np.stack([np.arctan2(gl[:,2],np.maximum(-gl[:,1],.1))*-.6,0*gl[:,0],np.arctan2(-gl[:,0],np.maximum(-gl[:,1],.1))*-.3],1); w=np.clip(w,-.8,.8)
-        for it in range(30):
-            Q=rotv(w); r=np.einsum('fij,nj->fni',Q,P-h); X=np.einsum('fij,fnj->fni',R,r+h-s.pos[b])+o[:,None]; d,n=s.c.deep(D,p,X,only=('thigh_l','calf_l','hips','thigh_r','calf_r'),grow=.045); d=np.maximum(d,0)
-            if horse: d2,n2=on_horse(X,.03); k=d2>d; d=np.where(k,d2,d); n=np.where(k[...,None],n2,n)
+    def side(s,D,p,loop,horse=False,floor=False,cloth=None):
+        """the scabbard: swings from the belt, off the leg and over the skirts"""
+        F=len(D); b=BI['pelvis']; R=D[:,b]; o=p[:,b]; h=HINGES[10]; P=s.c.get('sheath'); P=np.linspace([-.215,1.03,-.055],[-.312,.43,.268],9) if P is None else P; gl=-np.einsum('fji,j->fi',R,UP); w=np.stack([np.arctan2(gl[:,2],np.maximum(-gl[:,1],.1))*-.6,0*gl[:,0],np.arctan2(-gl[:,0],np.maximum(-gl[:,1],.1))*-.3],1); w=np.clip(w,-.8,.8)
+        if floor:
+            # it lies back on the grass
+            t_=P[P[:,1].argmin()]-h; now=np.einsum('fij,j->fi',R,t_); l=np.linalg.norm(t_); hy=np.einsum('fij,j->fi',R,h-s.pos[b])[:,1]+o[:,1]; low=np.clip(-(hy-.03)/l,-1,1); fl=unit(now*[1,0,1]+(R[:,:,2])*[1,0,1]*.3); want=fl*np.sqrt(1-low**2)[:,None]+UP*low[:,None]; k=(now[:,1]/l<low)[:,None]; from scipy.spatial.transform import Rotation as Ro; w=np.where(k,Ro.from_matrix(arcs(np.broadcast_to(t_,(F,3)),np.einsum('fji,fj->fi',R,want))).as_rotvec(),w); w=smooth(w,1.5,loop)
+        for it in range(44):
+            Q=rotv(w); r=np.einsum('fij,nj->fni',Q,P-h); X=np.einsum('fij,fnj->fni',R,r+h-s.pos[b])+o[:,None]; d,n=s.c.deep(D,p,X,('thigh_l','calf_l','foot_l','hips','thigh_r','calf_r'),.010)
+            if cloth is not None: d,n=most((d,n),nearest(X,*cloth)); 
+            if floor: d,n=most((d,n),(.012-X[...,1],np.broadcast_to(UP,X.shape)))
+            if horse: d,n=most((d,n),s.c.horse(X,.02))
+            lv=np.linalg.norm(P-h,axis=1); d=np.maximum(d,0)*(lv>.10)
             if d.max()<.002: break
-            nl=np.einsum('fji,fnj->fni',R,n); f=np.arange(F); i=(d*np.linalg.norm(P-h,axis=1)).argmax(1); rr=r[f,i]; c=nl[f,i]*d[f,i][:,None]; dw=np.cross(rr,c)/np.maximum((rr*rr).sum(1),.02)[:,None]; w=w+.7*dw
-            if it in(8,16): w=smooth(w,1.3,loop)
-        w=smooth(w,.8,loop); Q=rotv(w); return [(np.einsum('fij,fjk->fik',R,Q),mv(R,h-s.pos[b])+o)]
-    def all(s,D,p,loop,horse=False,floor=False): return s.skirt(D,p,loop,horse,floor)+s.cloak(D,p,loop,horse,floor)+s.side(D,p,loop,horse,floor)
+            nl=np.einsum('fji,fnj->fni',R,n); f=np.arange(F); i=(d*lv).argmax(1); rr=r[f,i]; c=nl[f,i]*d[f,i][:,None]; dw=np.cross(rr,c)/np.maximum((rr*rr).sum(1),.02)[:,None]; w=w+.7*dw; l=np.linalg.norm(w,axis=1,keepdims=True); w=w*np.minimum(1,2.0/np.maximum(l,1e-6))
+            if it in(12,22,32): w=smooth(w,1.3 if it<30 else .8,loop)
+        w=smooth(w,2.2 if floor else 1.3,loop); Q=rotv(w); return [(np.einsum('fij,fjk->fik',R,Q),mv(R,h-s.pos[b])+o)]

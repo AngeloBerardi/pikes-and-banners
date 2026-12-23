@@ -259,7 +259,7 @@ static func room(st: Sculpt) -> void:
 	ankle.y += up
 	for i in st.pos.size():
 		var p := st.pos[i]
-		if absf(absf(p.x) - 0.325) < 0.0135 and absf(p.y - 0.956) < 0.053 and absf(p.z + 0.190) < 0.077 and up == 0.0:
+		if absf(absf(p.x) - 0.325) < 0.0135 and absf(p.y - 0.956) < 0.053 and absf(p.z + 0.190) < 0.077 and up == 0.0 and st.col[i].a > 0.97:
 			# the stirrup goes under the foot
 			st.pos[i] = Vector3(signf(p.x) * (ankle.x + 0.012 + (p.z + 0.190) * 1.15), p.y - 0.024, ankle.z - 0.085 + absf(p.x) - 0.325)
 			st.nrm[i] = Vector3(signf(p.x) * st.nrm[i].z, st.nrm[i].y, absf(st.nrm[i].x))
@@ -321,8 +321,7 @@ static func dress(st: Sculpt, o: Dictionary) -> void:
 	var legs: String = o.get("legs", "hose")
 	if kit == "plate":
 		Men.put(st, "legplate", metal, NONE, Sculpt.PLATE)
-		if lv < 2:
-			Men.put(st, "hose_tight", Figures.HOSE.darkened(0.25), NONE, Sculpt.WOVEN)
+		Men.put(st, "hose_tight", Figures.HOSE.darkened(0.25), NONE, Sculpt.WOVEN)
 	else:
 		match legs:
 			"bare":
@@ -332,11 +331,11 @@ static func dress(st: Sculpt, o: Dictionary) -> void:
 				Men.put(st, "breeches", hose, trim if trim.a > 0.0 else NONE, Sculpt.WOVEN)
 				if o.get("feet", "boots") == "bare":
 					Men.put(st, "shins", skin, NONE, Sculpt.PLAIN)
-				elif lv < 2:
+				else:
 					Men.put(st, "hose", o.get("stockings", Color(0.76, 0.71, 0.60)), NONE, Sculpt.WOVEN)
 			"trousers":
 				# tucked in, or loose over the shoes
-				Men.put(st, "trousers_in" if o.get("feet", "low" if kit == "half" else "boots") in ["boots", "low"] else "trousers", hose, NONE, Sculpt.WOVEN)
+				Men.put(st, "trousers_in" if kit == "half" or o.get("feet", "boots") == "boots" else "trousers", hose, NONE, Sculpt.WOVEN)
 			_:
 				Men.put(st, legs, hose, NONE, Sculpt.WOVEN)
 		match o.get("feet", "low" if kit == "half" else "boots"):
