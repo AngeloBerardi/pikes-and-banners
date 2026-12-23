@@ -40,6 +40,14 @@ void fauna_move(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec3 root, float 
 		v.xz += RING * vec2(cos(turn), side * sin(turn)) * -side;
 		return;
 	}
+	if (uv.x > 1.5) {
+		// a peasant at his work: he swings the hoe, stops to breathe, turns to the next clod
+		float beat = t * (0.26 + 0.05 * id) + phase;
+		float rest = step(0.72, fract(beat * 0.21 + id));
+		soldier_anim(v, n, uv, rig, vec4(id, 0.0, rest > 0.5 ? 0.0 : clamp(fract(beat), 0.002, 0.99), 0.0), t);
+		turn_y(v, n, vec2(0.0), phase + floor(beat * 0.2) * 0.9);
+		return;
+	}
 	float moving = abs(cos(t * 0.23 + phase));
 	if (uv.y > 0.5) {
 		float side = v.x < 0.0 ? 0.0 : 3.14159;

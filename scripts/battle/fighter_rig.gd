@@ -1,67 +1,63 @@
 class_name FighterRig
 extends Node3D
-## A duellist with joints: hips, torso, head, two arms that reach where the hands must go, legs and
-## the weapon in hand. `follow` reads the fighter from the rules (DuelSim) and bends him to match.
+## A duellist with bones: the body of Men on a Skeleton3D. His stance, his steps and his falls are real
+## movements (Men.pose); on top of them the trunk turns and the hands go where the blow or the guard
+## wants them. `follow` reads the fighter from the rules (DuelSim) and bends him to match.
 
-const HIP := 0.9
-const SHOULDER := Vector3(0.27, 0.46, 0.0)
-const UPPER := 0.29
-const FORE := 0.29
-const REACH_TIP := {"spada": 0.92, "ascia": 0.78, "mazza": 0.7, "spadone": 1.28, "lancia": 1.5}
+const REACH_TIP := {"spada": 0.90, "ascia": 0.60, "mazza": 0.52, "spadone": 1.20, "lancia": 1.55}
 
 var spec := {}
 var weapon := "spada"
 var has_shield := true
 var mirror := 1.0                # -1 for the one facing us: his right hand is on our left
-var hips: Node3D
-var torso: Node3D
-var head: MeshInstance3D
-var leg_l: MeshInstance3D
-var leg_r: MeshInstance3D
-var up_r: MeshInstance3D
-var fo_r: MeshInstance3D
-var up_l: MeshInstance3D
-var fo_l: MeshInstance3D
-var arm_w: MeshInstance3D        # the weapon
-var shield: MeshInstance3D
+var skel: Skeleton3D
+var body: MeshInstance3D
 var mat: ShaderMaterial
 var trail: MeshInstance3D
+var bones: Array[Transform3D] = []       # each takes a point at rest to where it is now
+var _set := 0
 var _trail_pts: Array = []
 var _cur := {}
 var _walk := 0.0
+var _gait := 0.0
 var _last_pos := Vector3.ZERO
 var _fall := 0.0
 var _hurt := 0.0
 var _t := 0.0
 
-## spec: helm, armour ("cloth"|"mail"|"plate"), weapon, shield, team, accent, id, size
+## spec: helm, armour ("cloth"|"mail"|"plate"), weapon, shield, team, accent, id, look
 func build(p_spec: Dictionary) -> void:
 	spec = p_spec
 	weapon = str(spec.get("weapon", "spada"))
-	has_shield = bool(spec.get("shield", true))
+	has_shield = bool(spec.get("shield", true)) and weapon not in ["spadone", "lancia"]
+	_set = Men.SETS["great" if weapon == "spadone" else "sword"]
 	mat = material(spec.get("team", Color(0.16, 0.30, 0.80)), spec.get("accent", Color(0.92, 0.86, 0.7)), float(spec.get("id", 0.3)))
 	var lo := Figures.lo
 	var fine := Figures.fine
 	Figures.lo = false
 	Figures.fine = 2
-	hips = Node3D.new()
-	hips.position.y = HIP
-	add_child(hips)
-	leg_l = _part(_leg(), hips, Vector3(-0.11, 0, 0))
-	leg_r = _part(_leg(), hips, Vector3(0.11, 0, 0))
-	torso = Node3D.new()
-	hips.add_child(torso)
-	_part(_torso(), torso, Vector3.ZERO)
-	head = _part(_head(), torso, Vector3(0, 0.62, 0))
-	up_r = _part(_upper(), torso, Vector3.ZERO)
-	fo_r = _part(_forearm(), torso, Vector3.ZERO)
-	up_l = _part(_upper(), torso, Vector3.ZERO)
-	fo_l = _part(_forearm(), torso, Vector3.ZERO)
-	arm_w = _part(weapon_mesh(weapon), torso, Vector3.ZERO)
-	if has_shield:
-		shield = _part(_shield(), torso, Vector3.ZERO)
+	var st := Figures._st()
+	st.set_id = _set
+	var look: Dictionary = spec.get("look", {})
+	if look.is_empty():
+		_dress(st)
+	else:
+		HeroFigure._wear(st, look, true)          # the short cape: it must not hide what he does
+	_arm(st, look)
+	var mesh := st.commit()
 	Figures.lo = lo
 	Figures.fine = fine
+	skel = Skeleton3D.new()
+	for b in Men.BONES:
+		skel.add_bone(b)
+	add_child(skel)
+	body = MeshInstance3D.new()
+	body.mesh = Men.rigged(mesh if look.is_empty() else HeroFigure._finish(mesh, look))
+	body.material_override = mat
+	body.skin = skel.create_skin_from_rest_transforms()
+	skel.add_child(body)
+	body.skeleton = NodePath("..")
+	body.custom_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 5, 6))
 	trail = MeshInstance3D.new()
 	trail.mesh = ImmediateMesh.new()
 	var tm := StandardMaterial3D.new()
@@ -84,161 +80,39 @@ static func material(team: Color, accent: Color, id: float) -> ShaderMaterial:
 	if Settings.outline:
 		var ink := ShaderMaterial.new()
 		ink.shader = load("res://shaders/ink.gdshader")
-		ink.set_shader_parameter("width", 0.012)
+		ink.set_shader_parameter("width", 0.006)
 		m.next_pass = ink
 	return m
 
-func _part(mesh: ArrayMesh, parent: Node3D, at: Vector3) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var look: Dictionary = spec.get("look", {})
-	mi.mesh = mesh if look.is_empty() else HeroFigure.dress(mesh, look)
-	mi.material_override = mat
-	mi.position = at
-	parent.add_child(mi)
-	return mi
-
-# ---------------------------------------------------------------- the parts
-func _cloth() -> Color:
+func _dress(st: Sculpt) -> void:
+	var o := {"helm": str(spec.get("helm", "kettle")), "coat": Figures.TEAM, "female": bool(spec.get("female", false))}
+	if o["helm"] == "":
+		o["helm"] = "none"
 	match str(spec.get("armour", "mail")):
 		"cloth":
-			return Figures.LEATHER.lightened(0.12)
+			o.merge({"kit": "padded", "shirt": Figures.LEATHER.lightened(0.12), "scarf": Figures.ACCENT})
 		"plate":
-			return Figures.STEEL
-	return Figures.MAIL
+			o.merge({"kit": "plate"})
+		_:
+			o.merge({"kit": "half", "coif": o["helm"] in ["kettle", "sallet"]})
+	if o["female"]:
+		o["hair"] = "braid"
+	Outfits.dress(st, o)
 
-func _leg() -> ArrayMesh:
-	var st := Figures._st()
-	var plate := str(spec.get("armour", "mail")) == "plate"
-	var hose := Figures.HOSE.darkened(0.12) if plate else Figures.HOSE
-	var steel := Figures.STEEL.darkened(0.04)
-	Figures.loft(st, [[Vector3(0, 0.05, 0), 0.105, 0.120], [Vector3(0, -0.10, 0), 0.100, 0.112], [Vector3(0, -0.29, -0.004), 0.074, 0.083], [Vector3(0, -0.40, -0.010), 0.065, 0.075],
-		[Vector3(0, -0.52, 0.014), 0.071, 0.087], [Vector3(0, -0.68, 0.008), 0.053, 0.060], [Vector3(0, -0.81, 0), 0.048, 0.053]], 12, hose)
-	if plate:
-		Figures.loft(st, [[Vector3(0, -0.12, -0.012), 0.102, 0.112], [Vector3(0, -0.25, -0.014), 0.086, 0.097], [Vector3(0, -0.34, -0.014), 0.077, 0.088]], 12, steel, Vector2.ZERO, false)
-		Figures.ellipsoid(st, Vector3(0, -0.40, -0.036), Vector3(0.080, 0.074, 0.082), Figures.STEEL.lightened(0.08), Vector2.ZERO, 12, 6)
-		Figures.ellipsoid(st, Vector3(0.076, -0.40, 0), Vector3(0.012, 0.056, 0.052), steel, Vector2.ZERO, 8, 4)
-		Figures.ellipsoid(st, Vector3(-0.076, -0.40, 0), Vector3(0.012, 0.056, 0.052), steel, Vector2.ZERO, 8, 4)
-		Figures.loft(st, [[Vector3(0, -0.455, -0.004), 0.074, 0.082], [Vector3(0, -0.54, 0.016), 0.082, 0.098], [Vector3(0, -0.68, 0.006), 0.062, 0.070], [Vector3(0, -0.83, 0), 0.062, 0.071]], 12, steel, Vector2.ZERO, false)
-	else:
-		Figures.loft(st, [[Vector3(0, -0.52, 0.012), 0.094, 0.109], [Vector3(0, -0.57, 0.012), 0.088, 0.103], [Vector3(0, -0.58, 0.012), 0.076, 0.092], [Vector3(0, -0.72, 0.004), 0.062, 0.071], [Vector3(0, -0.87, 0.004), 0.064, 0.074]], 12, Figures.BOOT.lightened(0.05), Vector2.ZERO, false)
-		Figures.lathe(st, Vector3(0, -0.82, 0), [Vector2(0.068, 0.0), Vector2(0.067, 0.026)], 10, Figures.LEATHER.darkened(0.35), Vector2.ZERO, 1.12)
-	Figures.loft(st, [[Vector3(0, -0.857, 0.074), 0.046, 0.044], [Vector3(0, -0.845, 0.012), 0.066, 0.064], [Vector3(0, -0.855, -0.085), 0.066, 0.054], [Vector3(0, -0.872, -0.152), 0.055, 0.037],
-		[Vector3(0, -0.878, -0.196), 0.024, 0.021]], 10, steel.darkened(0.1) if plate else Figures.BOOT)
-	return st.commit()
-
-func _torso() -> ArrayMesh:
-	var st := Figures._st()
-	var arm := str(spec.get("armour", "mail"))
-	var under := _cloth()
-	var worn: Dictionary = spec.get("look", {})
-	Figures.plain_coat = not worn.is_empty() and int(worn["emblem"]) > 0
-	# the same trunk as the men of the field, the hips at the joint of the legs
-	Figures.torso(st, Vector3(0, -0.895, 0), Figures.MAIL if arm == "plate" else under, arm == "plate", true, Figures.TEAM)
-	Figures.plain_coat = false
-	var look: Dictionary = spec.get("look", {})
-	if not look.is_empty() and int(look["emblem"]) > 0:
-		# his arms on the breast and on the back, which is what the player sees
-		if arm == "plate":
-			Figures.box(st, Vector3(0, 0.3, -0.212), Vector3(0.19, 0.22, 0.01), Figures.TEAM)
-		HeroFigure.emblem(st, look, Vector3(0, 0.3, -0.220 if arm == "plate" else -0.178), Vector3.LEFT, Vector3.UP, 0.18, 0.22, Figures.ACCENT)
-		var aside := 0.055 if int(look["cloak"]) > 0 else 0.0
-		HeroFigure.emblem(st, look, Vector3(aside, 0.27, 0.186 if arm == "plate" else 0.170), Vector3.RIGHT, Vector3.UP, 0.21 - aside, 0.27, Figures.ACCENT)
-	if bool(spec.get("cloak", false)) and (look.is_empty() or int(look["cloak"]) > 0):
-		# the captain's short cape, thrown over the left shoulder: it must not hide what he does
-		var red: Color = Color(0.56, 0.1, 0.08) if look.is_empty() else Aspetto.COLOURS[int(look["cloak"]) - 1].darkened(0.12)
-		Figures.prism(st, Vector3(-0.12, 0.54, 0.11), Vector3(-0.17, 0.24, 0.21), Vector2(0.15, 0.028), Vector2(0.17, 0.028), 8, red)
-		Figures.prism(st, Vector3(-0.17, 0.24, 0.21), Vector3(-0.23, -0.02, 0.24), Vector2(0.17, 0.028), Vector2(0.11, 0.02), 8, red.darkened(0.08))
-		Figures.ellipsoid(st, Vector3(-0.2, 0.53, -0.1), Vector3(0.035, 0.035, 0.02), Figures.GOLD)
-	return st.commit()
-
-func _head() -> ArrayMesh:
-	var st := Figures._st()
-	var helm := str(spec.get("helm", "kettle"))
-	var female := bool(spec.get("female", false))
-	st.swell = 1.18
-	st.swell_at = Vector3(0, -0.02, 0)
-	if spec.has("look"):
-		HeroFigure.head(st, Vector3(0, 0.1, 0), spec["look"])
-		st.swell = 1.0
-		return st.commit()
-	Figures.beardless = female
-	Figures.head(st, Vector3(0, 0.1, 0), helm == "")
-	Figures.helmet(st, helm, Vector3(0, 0.16, 0))
-	if female:
-		var top := Vector3(0, 0.13, 0)
-		for sx in [-0.115, 0.115]:
-			Figures.ellipsoid(st, top + Vector3(sx, -0.08, 0.03), Vector3(0.05, 0.16, 0.09), Figures.HAIR)
-		Figures.ellipsoid(st, top + Vector3(0, -0.1, 0.11), Vector3(0.13, 0.22, 0.08), Figures.HAIR)
-		Figures.ellipsoid(st, top + Vector3(0, 0.07, 0.01), Vector3(0.135, 0.085, 0.14), Figures.HAIR)
-	Figures.beardless = false
-	st.swell = 1.0
-	return st.commit()
-
-func _upper() -> ArrayMesh:
-	var st := Figures._st()
-	var c := _cloth()
-	var plate := c == Figures.STEEL
-	if c == Figures.MAIL:
-		st.mat = Sculpt.MAILED
-	Figures.loft(st, [[Vector3(0, 0.04, 0), 0.048, 0.048], [Vector3(0, -UPPER * 0.20, 0), 0.074, 0.074], [Vector3(0, -UPPER * 0.62, 0), 0.061, 0.064], [Vector3(0, -UPPER, 0), 0.052, 0.054]], 11, c)
-	st.mat = -1
-	if plate:
-		for k in 2:
-			Figures.lathe(st, Vector3(0, -0.075 - k * 0.055, 0), [Vector2(0.092 - k * 0.006, 0.0), Vector2(0.090 - k * 0.006, 0.058)], 12, Figures.STEEL.darkened(0.05 + 0.07 * k))
-	Figures.ellipsoid(st, Vector3(0, -UPPER, 0.010), Vector3(0.063, 0.058, 0.063), Figures.STEEL.lightened(0.05) if c != Figures.LEATHER.lightened(0.12) else c, Vector2.ZERO, 11, 6)
-	return st.commit()
-
-func _forearm() -> ArrayMesh:
-	var st := Figures._st()
-	var plate := str(spec.get("armour", "mail")) == "plate"
-	Figures.loft(st, [[Vector3(0, 0, 0), 0.054, 0.054], [Vector3(0, -FORE * 0.28, 0), 0.061, 0.061], [Vector3(0, -FORE * 0.72, 0), 0.047, 0.048], [Vector3(0, -FORE + 0.03, 0), 0.038, 0.039]], 11, Figures.STEEL if plate else Figures.TEAM)
-	Figures.loft(st, [[Vector3(0, -FORE * 0.50, 0), 0.058, 0.058], [Vector3(0, -FORE * 0.72, 0), 0.053, 0.053], [Vector3(0, -FORE + 0.035, 0), 0.048, 0.048]], 11, Figures.STEEL.darkened(0.08) if plate else Figures.LEATHER, Vector2.ZERO, false)
-	var glove := Figures.STEEL.darkened(0.15) if plate else Figures.LEATHER.lightened(0.10)
-	Figures.ellipsoid(st, Vector3(0, -FORE, 0), Vector3(0.050, 0.056, 0.053), glove, Vector2.ZERO, 10, 6)
-	for k in 4:
-		Figures.ellipsoid(st, Vector3((k - 1.5) * 0.021, -FORE - 0.020, -0.040), Vector3(0.0115, 0.026, 0.017), glove.darkened(0.05 * (k % 2)), Vector2.ZERO, 6, 4)
-	return st.commit()
-
-## weapons stand along +Y with the grip at the origin
-static func weapon_mesh(kind: String) -> ArrayMesh:
-	var st := Figures._st()
-	var steel := Figures.STEEL.lightened(0.2)
-	match kind:
-		"spada", "spadone":
-			var big := kind == "spadone"
-			var long := 1.18 if big else 0.82
-			Figures.prism(st, Vector3(0, -0.24 if big else -0.09, 0), Vector3(0, 0.09, 0), Vector2(0.022, 0.022), Vector2(0.022, 0.022), 6, Figures.DARK)
-			Figures.ellipsoid(st, Vector3(0, -0.26 if big else -0.11, 0), Vector3(0.034, 0.034, 0.034), Figures.GOLD, Vector2.ZERO, 6, 4)
-			Figures.box(st, Vector3(0, 0.1, 0), Vector3(0.3 if big else 0.2, 0.032, 0.036), Figures.STEEL)
-			Figures.prism(st, Vector3(0, 0.11, 0), Vector3(0, 0.1 + long * 0.86, 0), Vector2(0.036 if big else 0.03, 0.009), Vector2(0.026 if big else 0.022, 0.006), 4, steel)
-			Figures.prism(st, Vector3(0, 0.1 + long * 0.86, 0), Vector3(0, 0.1 + long, 0), Vector2(0.026 if big else 0.022, 0.006), Vector2(0.001, 0.001), 4, steel)
-		"ascia":
-			Figures.prism(st, Vector3(0, -0.14, 0), Vector3(0, 0.72, 0), Vector2(0.022, 0.022), Vector2(0.02, 0.02), 6, Figures.WOOD)
-			Figures.box(st, Vector3(0.1, 0.62, 0), Vector3(0.17, 0.2, 0.024), Figures.STEEL)
-			Figures.box(st, Vector3(0.2, 0.62, 0), Vector3(0.04, 0.28, 0.018), steel)
-			Figures.prism(st, Vector3(0, 0.62, 0), Vector3(-0.13, 0.62, 0), Vector2(0.028, 0.028), Vector2(0.004, 0.004), 4, Figures.STEEL)
-		"mazza":
-			Figures.prism(st, Vector3(0, -0.12, 0), Vector3(0, 0.6, 0), Vector2(0.024, 0.024), Vector2(0.022, 0.022), 6, Figures.WOOD.darkened(0.15))
-			Figures.ellipsoid(st, Vector3(0, 0.66, 0), Vector3(0.062, 0.09, 0.062), Figures.STEEL, Vector2.ZERO, 8, 5)
-			for k in 6:
-				var a := TAU * k / 6.0
-				var out := Vector3(cos(a), 0, sin(a))
-				Figures.prism(st, Vector3(0, 0.66, 0) + out * 0.045, Vector3(0, 0.66, 0) + out * 0.11, Vector2(0.014, 0.045), Vector2(0.004, 0.012), 4, steel)
-		"lancia":
-			Figures.prism(st, Vector3(0, -0.8, 0), Vector3(0, 1.28, 0), Vector2(0.022, 0.022), Vector2(0.018, 0.018), 6, Figures.WOOD)
-			Figures.prism(st, Vector3(0, 1.26, 0), Vector3(0, 1.36, 0), Vector2(0.026, 0.026), Vector2(0.045, 0.012), 4, Figures.STEEL)
-			Figures.prism(st, Vector3(0, 1.36, 0), Vector3(0, 1.56, 0), Vector2(0.045, 0.012), Vector2(0.001, 0.001), 4, steel)
-	return st.commit()
-
-func _shield() -> ArrayMesh:
-	var st := Figures._st()
-	if str(spec.get("armour", "mail")) == "cloth":
-		Figures.rotella(st, Vector3.ZERO, 0.24)
-	elif spec.has("look"):
-		HeroFigure._shield(st, spec["look"], Vector3.ZERO, 0.66, 0.46)
-	else:
-		Figures.shield(st, Vector3.ZERO, 0.66, 0.46)
-	return st.commit()
+func _arm(st: Sculpt, look: Dictionary) -> void:
+	match weapon:
+		"ascia": Gear.axe(st, 1.25, 0.60)
+		"mazza": Gear.mace(st)
+		"spadone": Gear.great_sword(st)
+		"lancia": Gear.spear(st, -0.80, 1.28, 0.26, 0.034)
+		_: Gear.sword(st, 0.86, 0.026, Figures.GOLD)
+	if has_shield:
+		if str(spec.get("armour", "mail")) == "cloth" and look.is_empty():
+			Gear.round_shield(st, 0.24)
+		elif look.is_empty():
+			Gear.heater(st, 0.62, 0.46)
+		else:
+			HeroFigure._shield(st, look, 0.62, 0.46)
 
 # ---------------------------------------------------------------- poses
 ## right hand, weapon direction, left hand, shield facing, torso yaw and lean, crouch, legs
@@ -344,65 +218,144 @@ func follow(m: DuelSim.Fighter, delta: float, frac: float) -> void:
 	var k := 1.0 - exp(-speed * delta)
 	_cur = _mix(_cur, target, k)
 	# walking: the legs swing with the ground covered
-	var moved := Vector2(position.x - _last_pos.x, position.z - _last_pos.z).length()
+	var ahead := Vector2(position.x - _last_pos.x, position.z - _last_pos.z)
+	var moved := ahead.length()
 	_last_pos = position
 	if m.state != DuelSim.S.DODGE and m.state != DuelSim.S.DOWN:
-		_walk += moved * 5.2
-	var gait := clampf(moved / maxf(0.001, delta) / 2.4, 0.0, 1.0)
-	_fall = move_toward(_fall, 1.0 if m.state == DuelSim.S.DOWN else 0.0, delta * 1.7)
+		# a stride and a half of ground for a whole step of both feet, forward or back
+		_walk += moved * 0.72 * (1.0 if ahead.dot(m.face) >= 0.0 else -1.0)
+	_gait = move_toward(_gait, clampf(moved / maxf(0.001, delta) / 1.1, 0.0, 1.0), delta * 6.0)
+	_fall = move_toward(_fall, 1.0 if m.state == DuelSim.S.DOWN else 0.0, delta * 0.8)
 	_hurt = move_toward(_hurt, 0.0, delta * 4.0)
 	mat.set_shader_parameter("flash", _hurt)
-	_apply(sin(_walk) * 0.42 * gait)
+	_apply()
 	_update_trail(swinging, m.heavy)
 
 func hurt() -> void:
 	_hurt = 1.0
 
-func _apply(stride := 0.0) -> void:
+func _apply() -> void:
 	var p := _cur
-	var ll: float = p["ll"] + stride
-	var lr: float = p["lr"] - stride
-	var drop := (1.0 - cos(minf(1.0, maxf(absf(ll), absf(minf(lr, 0.6)))))) * 0.7
-	var f := _fall * _fall
-	hips.position = Vector3(0, lerpf(HIP - float(p["c"]) - drop, 0.17, f), f * 0.55)
-	hips.rotation = Vector3(f * PI * 0.48, 0, 0)
-	leg_l.rotation = Vector3(ll, 0, -0.07)
-	leg_r.rotation = Vector3(lr, 0, 0.07)
-	torso.rotation = Vector3(float(p["tp"]), float(p["ty"]), 0)
-	head.rotation = Vector3(-float(p["tp"]) * 0.5, -float(p["ty"]) * 0.7, 0)
-	var w: Vector3 = (p["w"] as Vector3).normalized()
-	var hand_r := _arm(up_r, fo_r, Vector3(SHOULDER.x, SHOULDER.y, 0), p["hr"], Vector3(0.7, -0.7, 0.35))
-	arm_w.transform = Transform3D(Basis(_arc(Vector3.UP, w)), hand_r)
-	var left: Vector3 = p["hl"]
+	if _fall > 0.001:
+		bones = Men.pose(_set, Men.Slot.DEATH_BACK, _fall)
+		_set_bones()
+		return
+	var J := Men.joints()
+	var F := Men.fists()
+	# the stance of the clip, and the steps under it as he moves
+	var base := Men.blend(Men.pose(_set, Men.Slot.READY, fposmod(_t / 2.6, 1.0)), Men.pose(_set, Men.Slot.WALK, fposmod(_walk, 1.0)), _gait)
+	var turn: Array[Basis] = []
+	for b in base:
+		turn.append(b.basis)
+	var at := func(b: int) -> Vector3: return base[b] * J[b]
+	var hip: Vector3 = at.call(0)
+	var lunge := clampf(float(p["ll"]) - 0.28, -0.4, 0.5)
+	hip += Vector3(0, -float(p["c"]) - absf(lunge) * 0.10, -lunge * 0.22)
+	var pts := PackedVector3Array()
+	pts.resize(Men.BONES.size())
+	pts[0] = hip
+	# the trunk turns and leans a third at each joint
+	var lean := Basis(Vector3.UP, float(p["ty"]) * 0.5) * Basis(Vector3.RIGHT, float(p["tp"]) * 0.45)
+	var sum := Basis.IDENTITY
+	for b: int in [1, 2, 3]:
+		sum = lean * sum
+		turn[b] = sum * turn[b]
+	var face := Basis(Vector3.UP, float(p["ty"]) * 0.45) * Basis(Vector3.RIGHT, float(p["tp"]) * 0.3)
+	for b: int in [4, 5]:
+		turn[b] = face * turn[b]
+	for b: int in [6, 7, 8, 9, 10, 11, 12, 13]:
+		turn[b] = sum * turn[b]
+	for link: Array in [[1, 0], [2, 1], [3, 2], [4, 3], [5, 4], [6, 3], [7, 6], [8, 7], [9, 8], [10, 3], [11, 10], [12, 11], [13, 12]]:
+		pts[link[0]] = pts[link[1]] + turn[link[1]] * (J[link[0]] - J[link[1]])
+	# the feet stay on the ground: the front one goes with the lunge, a kick lifts the right one
+	var kick := maxf(0.0, float(p["lr"]) - 0.5)
+	for side in 2:
+		var th := 14 + side * 4
+		pts[th] = hip + turn[0] * (J[th] - J[0])
+		var foot: Vector3 = at.call(th + 2)
+		if side == 0:
+			foot.z -= lunge * 0.62
+		elif kick > 0.0:
+			foot = foot.lerp(pts[th] + Vector3(-0.05, 0.06, -0.80), minf(1.0, kick * 1.3))
+			turn[th + 2] = Basis(Vector3.RIGHT, minf(1.0, kick) * 0.9) * turn[th + 2]
+		else:
+			foot.z -= clampf(float(p["lr"]) + 0.2, -0.3, 0.2) * 0.5
+		_limb(turn, pts, th, th + 1, th + 2, foot, Vector3(0.0, 0.05, -1.0))
+		pts[th + 3] = pts[th + 2] + turn[th + 2] * (J[th + 3] - J[th + 2])
+	# the hands: where the pose wants them, in the space of the chest
+	var chest := Transform3D(Basis(Vector3.UP, float(p["ty"])) * Basis(Vector3.RIGHT, float(p["tp"])), hip + Vector3(0, -0.03, 0))
+	var w: Vector3 = (chest.basis * (p["w"] as Vector3)).normalized()
+	_fist(turn, pts, 1, chest * (p["hr"] as Vector3), w, chest.basis * Vector3(0.75, -0.7, 0.35))
+	var grip: Vector3 = pts[13] + turn[13] * (F[2] - J[13])
+	var left: Vector3 = chest * (p["hl"] as Vector3)
+	var hold: Vector3 = Vector3.ZERO
 	if weapon == "spadone":
-		left = hand_r - w * 0.18
+		left = grip - w * 0.17
+		hold = w
 	elif weapon == "lancia":
-		left = hand_r + w * 0.44
-	var hand_l := _arm(up_l, fo_l, Vector3(-SHOULDER.x, SHOULDER.y, 0), left, Vector3(-0.7, -0.7, 0.35))
-	if shield:
-		var face: Vector3 = (p["sf"] as Vector3).normalized()
-		var up := (Vector3.UP - face * face.y).normalized() if absf(face.y) < 0.97 else Vector3.FORWARD
-		var x := -face
-		shield.transform = Transform3D(Basis(x, up, x.cross(up)), hand_l + face * 0.08)
+		left = grip + w * 0.44
+		hold = w
+	_fist(turn, pts, 0, left, hold, chest.basis * Vector3(-0.75, -0.7, 0.35))
+	bones.resize(Men.BONES.size())
+	for b in 22:
+		bones[b] = Transform3D(turn[b], pts[b] - turn[b] * J[b])
+	# the edge follows the blow: down and forward
+	bones[22] = _held(grip, w, chest.basis * Vector3(0, -0.6, -1.0))
+	var sf: Vector3 = (chest.basis * (p["sf"] as Vector3)).normalized()
+	var up := (Vector3.UP - sf * sf.y).normalized() if absf(sf.y) < 0.97 else Vector3.FORWARD
+	var hand_l: Vector3 = pts[9] + turn[9] * (F[0] - J[9])
+	bones[23] = _held(hand_l + sf * 0.085 + (pts[8] - hand_l).normalized() * 0.10, up, sf)
+	bones[24] = bones[22]
+	bones[25] = bones[22]
+	_set_bones()
 
-static func _arc(from: Vector3, to: Vector3) -> Quaternion:
-	var t := to.normalized()
-	if from.dot(t) < -0.999:
-		return Quaternion(Vector3.RIGHT, PI)
-	return Quaternion(from, t)
+func _set_bones() -> void:
+	for b in bones.size():
+		skel.set_bone_pose_position(b, bones[b].origin)
+		skel.set_bone_pose_rotation(b, bones[b].basis.get_rotation_quaternion())
 
-## two bones from the shoulder to the hand, the elbow pointing toward `pole`. Returns the hand
-func _arm(upper: MeshInstance3D, fore: MeshInstance3D, from: Vector3, to: Vector3, pole: Vector3) -> Vector3:
-	var d := to - from
-	var len := clampf(d.length(), 0.08, UPPER + FORE - 0.002)
+## a carried thing: its grip at `at`, +Y along `y`, -Z as near as may be to `edge`
+static func _held(at: Vector3, y: Vector3, edge: Vector3) -> Transform3D:
+	y = y.normalized()
+	var z := -(edge - y * edge.dot(y))
+	if z.length_squared() < 1e-6:
+		z = Vector3.RIGHT.cross(y)
+	z = z.normalized()
+	var bs := Basis(y.cross(z), y, z)
+	return Transform3D(bs, at - bs * Men.GRIP)
+
+static func _arc(from: Vector3, to: Vector3) -> Basis:
+	var a := from.normalized()
+	var b := to.normalized()
+	if a.dot(b) < -0.9999:
+		return Basis(Vector3.RIGHT if absf(a.x) < 0.9 else Vector3.UP, PI)
+	return Basis(Quaternion(a, b))
+
+## two bones from the root of a limb to where its end must be, the joint bending toward `pole`
+func _limb(turn: Array[Basis], pts: PackedVector3Array, a: int, b: int, c: int, to: Vector3, pole: Vector3) -> void:
+	var J := Men.joints()
+	var la := J[a].distance_to(J[b])
+	var lb := J[b].distance_to(J[c])
+	var d := to - pts[a]
+	var len := clampf(d.length(), 0.10, la + lb - 0.003)
 	var u := d.normalized()
 	var v := (pole - u * pole.dot(u)).normalized()
-	var ca := clampf((UPPER * UPPER + len * len - FORE * FORE) / (2.0 * UPPER * len), -1.0, 1.0)
-	var elbow := from + (u * ca + v * sqrt(1.0 - ca * ca)) * UPPER
-	var hand := from + u * len
-	upper.transform = Transform3D(Basis(_arc(Vector3.DOWN, elbow - from)), from)
-	fore.transform = Transform3D(Basis(_arc(Vector3.DOWN, hand - elbow)), elbow)
-	return hand
+	var ca := clampf((la * la + len * len - lb * lb) / (2.0 * la * len), -1.0, 1.0)
+	var mid := pts[a] + (u * ca + v * sqrt(1.0 - ca * ca)) * la
+	var end := pts[a] + u * len
+	turn[a] = _arc(turn[a] * (J[b] - J[a]), mid - pts[a]) * turn[a]
+	turn[b] = _arc(turn[b] * (J[c] - J[b]), end - mid) * turn[b]
+	pts[b] = mid
+	pts[c] = end
+
+## brings a fist (0 left, 1 right) to a point, closed round a shaft that runs along `along` (or as it is)
+func _fist(turn: Array[Basis], pts: PackedVector3Array, side: int, to: Vector3, along: Vector3, pole: Vector3) -> void:
+	var J := Men.joints()
+	var F := Men.fists()
+	var h := 9 + side * 4
+	if along != Vector3.ZERO:
+		turn[h] = _arc(turn[h] * F[side * 2 + 1], along) * turn[h]
+	_limb(turn, pts, h - 2, h - 1, h, to - turn[h] * (F[side * 2] - J[h]), pole)
 
 # ---------------------------------------------------------------- the arc left by the blade
 func _update_trail(on: bool, heavy: bool) -> void:
@@ -410,8 +363,8 @@ func _update_trail(on: bool, heavy: bool) -> void:
 		return
 	if on:
 		var long: float = REACH_TIP.get(weapon, 0.9)
-		var g := arm_w.global_transform
-		_trail_pts.push_front([g * Vector3(0, long * 0.45, 0), g * Vector3(0, long, 0), heavy])
+		var g := skel.global_transform * bones[22]
+		_trail_pts.push_front([g * Vector3(0, 1.0 + long * 0.45, 0), g * Vector3(0, 1.0 + long, 0), heavy])
 	elif not _trail_pts.is_empty():
 		_trail_pts.pop_back()
 	while _trail_pts.size() > 8:

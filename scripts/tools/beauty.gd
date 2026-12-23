@@ -461,8 +461,29 @@ func _run() -> void:
 		var nt: Control = await _battle(22.5, 55)
 		await _view(nt, Vector3(nt.sim.W * 0.5, 0, nt.sim.H - 40), 40.0, 0.2)
 		await _snap("battle_night")
+	if "ranks" in only:
+		# the men from near before the fight and while the bowmen shoot (--only=ranks)
+		var rb: Control = await _battle(15.0, 4217)
+		Settings.drama = false
+		rb._start()
+		rb.intro = 1.0
+		RenderingServer.render_loop_enabled = false
+		var rs: BattleSim = rb.sim
+		for k in 420:
+			rb.view.snapshot()
+			rs.step(1)
+			rb.view.update(1.0)
+			if rs.regs.any(func(r): return r.side == 0 and r.is_ranged() and rs.tick - rs.satk[r.members[0]] == 6):
+				break
+		RenderingServer.render_loop_enabled = true
+		rb.speed = 0.4
+		rb.flying = false
+		for r in rs.regs:
+			if r.side == 0 and r.alive > 0 and not r.captain:
+				await _view(rb, Vector3(r.pos.x, 0, r.pos.y), 11.0, PI * 0.80)
+				await _snap("ranks_%s" % r.type if "type" in r else "ranks_%d" % r.id)
 	if "melee" in only:
-		# the thick of the fight, fought in a blink and then looked at from near (--only=melee)
+		# the thick of the fight, fought in a blink and then looked at from near (--only=melee, or foot: men on foot only)
 		var mb: Control = await _battle(15.0, 4217)
 		Settings.drama = false
 		mb._start()
@@ -484,7 +505,7 @@ func _run() -> void:
 				var n := 0
 				var at := Vector2.ZERO
 				for i in r.members:
-					if sm.sst[i] == 0 and sm.tick - sm.satk[i] < 16 and not r.is_ranged():
+					if sm.sst[i] == 0 and sm.tick - sm.satk[i] < 16 and not r.is_ranged() and (r.kind() != "cav" or "foot" not in only):
 						n += 1
 						at += Vector2(sm.sx[i], sm.sy[i])
 				if n > most:

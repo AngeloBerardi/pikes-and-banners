@@ -11,15 +11,16 @@ var uvs := PackedVector2Array()
 var rig := PackedVector2Array()
 var idx := PackedInt32Array()
 
-## the part of the body being built: 0 still, 7 horse and rider, 8/9 left and right leg,
-## 10 left arm, 11 weapon arm, 12 upper body (13, set by itself: a rider's weapon arm)
+## the part being built: 0 still, 7 the horse with its tack (see shaders/soldier_anim.gdshaderinc)
 var limb := 0
-var mounted := false
-## heads are modelled life-size and swelled around the neck, so faces and helmets read from afar
-var swell := 1.0
-var swell_at := Vector3.ZERO
-## everything added is moved by this (a rider is a standing man lifted into the saddle)
+## everything added is moved by this
 var shift := Vector3.ZERO
+## people with bones (Men): the way they are armed, the bone what is drawn now is fixed to (-1: none)
+## with the space it is drawn in, and how far a tall mount lifts them (see shaders/men.gdshaderinc)
+var set_id := 0
+var bone := -1
+var bone_xf := Transform3D.IDENTITY
+var lift := 0.0
 
 ## what the points are made of (see shaders/matter.gdshaderinc); -1 = told by the colour
 const PLAIN := 0
@@ -65,29 +66,19 @@ func _made(c: Color) -> Color:
 static func pack(l: int, w1: float, w2 := 0.0, w3 := 0.0) -> Vector2:
 	return Vector2(l + clampf(w1, 0.0, 1.0) * 0.5, floorf(clampf(w2, 0.0, 1.0) * 100.0) + clampf(w3, 0.0, 1.0) * 0.5)
 
-func _rig_for(p: Vector3, uv: Vector2) -> Vector2:
-	var l := limb
-	if uv.x > 0.5:
-		l = 13 if mounted else 11
-	elif uv.y > 0.5:
-		return Vector2.ZERO          # the simple swing of animals' legs (UV.y)
-	match l:
-		8, 9:
-			return pack(l, smoothstep(0.96, 0.76, p.y), smoothstep(0.585, 0.465, p.y))
-		10:
-			var up := (2.13 if mounted else 1.39)
-			return pack(l, smoothstep(up + 0.02, up - 0.12, p.y), smoothstep(up - 0.2, up - 0.3, p.y))
-		11, 13:
-			var shoulder := Vector3(0.27, 2.13 if mounted else 1.39, 0.0)
-			return pack(l, p.distance_to(shoulder) / 0.3)
-		0:
-			return Vector2.ZERO
-	return pack(l, 0.0)
+func _rig_for(_p: Vector3, uv: Vector2) -> Vector2:
+	# UV.y = 1: the simple swing of small animals' legs
+	return Vector2.ZERO if limb == 0 or uv.y > 0.5 else pack(limb, 0.0)
 
 ## a vertex; returns its index
 func vert(p: Vector3, n: Vector3, c: Color, uv := Vector2.ZERO) -> int:
-	if swell != 1.0:
-		p = swell_at + (p - swell_at) * swell
+	if bone >= 0:
+		pos.append(bone_xf * p)
+		nrm.append((bone_xf.basis * n).normalized())
+		col.append(_made(c))
+		uvs.append(Vector2(2.0 + set_id, uv.y if uv.y < 0.49 else 0.0))
+		rig.append(Vector2(bone * 33.0, lift))
+		return pos.size() - 1
 	p += shift
 	pos.append(p)
 	nrm.append(n)

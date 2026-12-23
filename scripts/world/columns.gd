@@ -586,7 +586,9 @@ func _step(p: Dictionary, rec: Dictionary, at: Vector2, delta: float) -> void:
 			buf[o] = zz * s; buf[o + 1] = 0.0; buf[o + 2] = zx * s; buf[o + 3] = cur.x
 			buf[o + 4] = 0.0; buf[o + 5] = s; buf[o + 6] = 0.0; buf[o + 7] = h
 			buf[o + 8] = -zx * s; buf[o + 9] = 0.0; buf[o + 10] = zz * s; buf[o + 11] = cur.y
-			buf[o + 16] = fmod(k * 0.6180339 + 0.1, 1.0); buf[o + 17] = anim[k]; buf[o + 18] = 0.0; buf[o + 19] = 0.0
+			buf[o + 16] = fmod(k * 0.6180339 + 0.1, 1.0); buf[o + 17] = anim[k]; buf[o + 18] = 0.0
+			# round the fire most of them sit down
+			buf[o + 19] = 16.0 if camp and k % 3 != 1 and not list[k][1] and list[k][0] != "cart" and gap < 0.12 and anim[k] < 0.06 else 0.0
 			var p3 := Vector3(cur.x, h, cur.y)
 			lo = lo.min(p3)
 			hi = hi.max(p3)

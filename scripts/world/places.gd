@@ -507,6 +507,8 @@ static func party(kind: String, col: Color, look := {}) -> ArrayMesh:
 		var mesh: ArrayMesh = MeshKit.cart() if f[0] == "cart" else MeshKit.soldier(f[0])
 		if f[0] == "captain" and not look.is_empty():
 			mesh = HeroFigure.rider(look, false)
+		if f[0] != "cart":
+			mesh = Men.still(mesh, Men.Slot.WALK, 0.2 + 0.3 * (float(f[1].x) + 1.0))
 		st.append_mesh(mesh, Transform3D(Basis.IDENTITY, f[1]))
 	if kind != "caravan":
 		var banner: ArrayMesh = MeshKit.flag() if look.is_empty() else HeroFigure.flag(look)

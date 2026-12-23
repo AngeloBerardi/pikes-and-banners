@@ -74,8 +74,8 @@ func _one(kind: String, lod: int, f: Dictionary) -> Dictionary:
 	return f
 
 ## a man who stays where he is
-func stand(kind: String, p: Vector2, yaw: float) -> void:
-	_one(kind, 0, {"mode": "stand", "p": p, "yaw": yaw})
+func stand(kind: String, p: Vector2, yaw: float, sits := false) -> void:
+	_one(kind, 0, {"mode": "stand", "p": p, "yaw": yaw, "sits": sits})
 
 ## the company comes up the road and over the bridge; the first men fall out to the camp (`spots`: where
 ## each will stand and which way he looks), the others go in at the gate
@@ -202,7 +202,7 @@ func _process(delta: float) -> void:
 					f["mode"] = "stand"
 		var mm: MultiMesh = f["g"]["mm"]
 		mm.set_instance_transform(int(f["k"]), Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * S), _ground(p)))
-		mm.set_instance_custom_data(int(f["k"]), Color(f["id"], mv, 0.0, float(f.get("team", 0.0)) + cheer))
+		mm.set_instance_custom_data(int(f["k"]), Color(f["id"], mv, 0.0, float(f.get("team", 0.0)) + (16.0 if f.get("sits", false) and mv < 0.05 else cheer)))
 
 func _hide(f: Dictionary) -> void:
 	(f["g"]["mm"] as MultiMesh).set_instance_transform(int(f["k"]), Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3(0, -400, 0)))
