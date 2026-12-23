@@ -101,13 +101,17 @@ static func _wear(st: Sculpt, look: Dictionary, rides: bool) -> void:
 			3: Men.put(st, "freckles" + fem, skin.darkened(0.28), Color(0, 0, 0, 0), Sculpt.PLAIN)
 	# his arms on the breast, laid on the cloth or on the plate
 	if int(look["emblem"]) > 0 and Figures.lv() < 2:
-		var deep: float = [0.178, 0.186, 0.186, 0.200][look["armour"]]
 		Men.on(st, "spine_03")
+		var laid := {}
 		emblem_on(st, look, func(q: Vector2) -> Vector3:
-			var p := Vector3(-q.x * 0.17, 1.265 + q.y * 0.19, 0.0)
-			p.z = -deep + 1.9 * p.x * p.x + 0.9 * pow(maxf(0.0, p.y - 1.27), 2.0) * 4.0
-			return p, Vector3.FORWARD, Aspetto.accent(look))
+			var key := (q * 400.0).round()
+			if not laid.has(key):
+				var p := Vector3(-q.x * 0.17, 1.265 + q.y * 0.19, 0.0)
+				var h := Men.touch(st, p + Vector3.FORWARD * 0.6, Vector3.BACK)
+				laid[key] = (h[0] as Vector3) + Vector3.FORWARD * 0.004 if not h.is_empty() else p + Vector3.FORWARD * 0.19
+			return laid[key], Vector3.FORWARD, Aspetto.accent(look))
 		Men.off(st)
+	Men.tuck(st)
 
 ## the charge laid on a curved surface: `place` turns a point of the square (-0.5 .. 0.5) into space
 static func emblem_on(st: Sculpt, look: Dictionary, place: Callable, out: Vector3, col: Color) -> void:
@@ -130,13 +134,15 @@ static func _lay(st: Sculpt, a: Vector2, b: Vector2, c: Vector2, place: Callable
 static func _shield(st: Sculpt, look: Dictionary, h := 0.66, w := 0.50) -> void:
 	var coat := Aspetto.colour(look)
 	var plain := int(look["emblem"]) == 0
+	Gear.stand = 0.034 if KITS[look["armour"]] == "plate" else 0.012
 	Gear.heater(st, h, w, coat, Aspetto.accent(look) if plain else coat)
 	if not plain and Figures.lv() < 2:
-		Men.on(st, "off", Transform3D(Basis.IDENTITY, Vector3(0, 1, 0)))
+		Gear._strapped(st, Transform3D(Basis.IDENTITY, Vector3(0, 1, 0)))
 		emblem_on(st, look, func(q: Vector2) -> Vector3:
 			var x := -q.x * w * 0.70
-			return Vector3(x, h * 0.06 + q.y * h * 0.60, w * 0.24 * pow(x / (w * 0.5), 2.0) - 0.006), Vector3.FORWARD, Aspetto.accent(look))
+			return Vector3(x, h * 0.06 + q.y * h * 0.60, w * 0.15 * pow(x / (w * 0.5), 2.0) - 0.006), Vector3.FORWARD, Aspetto.accent(look))
 		Men.off(st)
+	Gear.stand = 0.0
 
 ## head and shoulders
 static func bust(look: Dictionary) -> ArrayMesh:
@@ -166,11 +172,12 @@ static func rider(look: Dictionary, pose := true) -> ArrayMesh:
 		o["pinto"] = Color(0.42, 0.24, 0.13)
 	var trim := Aspetto.accent(look)
 	Figures.horse(st, hc, bard == 1, o)
+	st.set_id = Men.SETS["rider"]
+	Outfits.room(st)
 	st.limb = 7
 	if bard == 1 and int(look["emblem"]) > 0:
 		emblem(st, look, Vector3(0.408, 0.96, 0.48), Vector3.FORWARD, Vector3.UP, 0.32, 0.34, trim)
 		emblem(st, look, Vector3(-0.408, 0.96, 0.48), Vector3.BACK, Vector3.UP, 0.32, 0.34, trim)
-	st.set_id = Men.SETS["rider"]
 	_wear(st, look, true)
 	Gear.sword(st, 0.92, 0.026, GOLD)
 	_shield(st, look, 0.54, 0.42)

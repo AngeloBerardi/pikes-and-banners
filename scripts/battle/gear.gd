@@ -298,7 +298,9 @@ static func _arrow(st: Sculpt, long: float, from := Vector3(0, 1, 0), way := Vec
 		fin(st, [[from + way * long - side * 0.008, from + way * long + side * 0.008, 0.004], [from + way * (long + 0.05), from + way * (long + 0.05), 0.0]], EDGE, way.cross(side))
 
 ## arrows on the back (or at the saddle: `at` and the bone)
-static func quiver(st: Sculpt, col := LEATHER, bone := "spine_03", at := Vector3(0.085, 1.045, 0.205), top := Vector3(0.215, 1.475, 0.245)) -> void:
+static func quiver(st: Sculpt, col := LEATHER, bone := "spine_03", at := Vector3(0.075, 1.060, 0.176), top := Vector3(0.190, 1.470, 0.196)) -> void:
+	if bone == "spine_03" and Figures.lv() < 2:
+		Men.sling(st, 1.0, col.darkened(0.25), 0.032)
 	Men.on(st, bone)
 	Figures.loft(st, [[at, 0.036, 0.030], [at.lerp(top, 0.5), 0.046, 0.038], [top, 0.054, 0.045]], Figures.sides(9), col, Vector2.ZERO, true)
 	if Figures.lv() < 2:
@@ -310,11 +312,8 @@ static func quiver(st: Sculpt, col := LEATHER, bone := "spine_03", at := Vector3
 				var q := top + o
 				Figures.prism(st, q, q + way * (0.13 + 0.02 * (k % 3)), Vector2(0.004, 0.004), Vector2(0.004, 0.004), 4, WOOD.lightened(0.2), Vector2.ZERO, false)
 				Figures.cloth(st, [[q + way * 0.045, q + way * 0.055 + o.normalized() * 0.018], [q + way * 0.12, q + way * 0.115 + o.normalized() * 0.018]], Color(0.90, 0.87, 0.80) if k % 2 == 0 else TEAM, Vector2.ZERO, way.cross(o))
-		if bone == "spine_03":
-			# the strap across the breast
-			Figures.cloth(st, [[Vector3(0.115, 1.452, -0.030), Vector3(0.085, 1.462, -0.030)], [Vector3(0.080, 1.375, -0.122), Vector3(0.050, 1.390, -0.120)], [Vector3(-0.030, 1.255, -0.156), Vector3(-0.055, 1.272, -0.153)], [Vector3(-0.135, 1.130, -0.118), Vector3(-0.155, 1.150, -0.108)]], col.darkened(0.25), Vector2.ZERO, Vector3.FORWARD)
-		else:
-			Figures.prism(st, at + Vector3(0, 0.1, 0), at + Vector3(-0.05, 0.4, 0), Vector2(0.01, 0.006), Vector2(0.01, 0.006), 4, col.darkened(0.3))
+		if bone != "spine_03":
+			Figures.prism(st, top, Vector3(0.18, 1.05, 0.06), Vector2(0.01, 0.006), Vector2(0.01, 0.006), 4, col.darkened(0.3))
 	Men.off(st)
 
 static func crossbow(st: Sculpt, heavy := false) -> void:
@@ -382,9 +381,15 @@ static func firepot(st: Sculpt) -> void:
 
 # ---------------------------------------------------------------- shields
 
+## how much farther out the shield hangs: over a steel elbow it needs more room
+static var stand := 0.0
+
+static func _strapped(st: Sculpt, xf := Transform3D.IDENTITY) -> void:
+	Men.on(st, "off", Transform3D(Basis.IDENTITY, Vector3(0, 0, -stand)) * xf)
+
 ## a heater: curved round the body, pointed below, with a stripe, an iron rim and a boss of nails
 static func heater(st: Sculpt, h := 0.66, w := 0.50, field := TEAM, pale := ACCENT, back := LEATHER) -> void:
-	Men.on(st, "off", Transform3D(Basis.IDENTITY, Vector3(0, 1.0, 0)))
+	_strapped(st, Transform3D(Basis.IDENTITY, Vector3(0, 1.0, 0)))
 	var rows := [[0.50, 0.50], [0.30, 0.50], [0.10, 0.495], [-0.08, 0.46], [-0.24, 0.375], [-0.38, 0.235], [-0.47, 0.085], [-0.50, 0.0]]
 	var cols := [-1.0, -0.62, -0.26, 0.26, 0.62, 1.0]
 	if Figures.lv() == 1:
@@ -393,7 +398,7 @@ static func heater(st: Sculpt, h := 0.66, w := 0.50, field := TEAM, pale := ACCE
 	elif Figures.lv() == 2:
 		rows = [[0.50, 0.50], [-0.10, 0.45], [-0.50, 0.0]]
 		cols = [-1.0, 0.0, 1.0]
-	var bend := w * 0.24
+	var bend := w * 0.15
 	var at := func(r: Array, u: float, z: float) -> Vector3:
 		var x := u * float(r[1]) * w
 		return Vector3(x, float(r[0]) * h, bend * pow(x / (w * 0.5), 2.0) + z)
@@ -421,7 +426,7 @@ static func heater(st: Sculpt, h := 0.66, w := 0.50, field := TEAM, pale := ACCE
 
 ## a round shield: domed, quartered in the two colours, an iron rim and boss
 static func round_shield(st: Sculpt, r := 0.30, dome := 0.055, boss := STEEL, field := TEAM, other := ACCENT) -> void:
-	Men.on(st, "off", FACE)
+	_strapped(st, FACE)
 	var prof := [Vector2(r * 0.985, 0.0), Vector2(r * 0.72, dome * 0.55), Vector2(r * 0.40, dome * 0.90), Vector2(r * 0.17, dome)]
 	if Figures.lv() == 2:
 		Figures.lathe(st, Vector3.ZERO, [Vector2(r, 0.0), Vector2(0.0, dome)], 12, field)
@@ -439,7 +444,7 @@ static func round_shield(st: Sculpt, r := 0.30, dome := 0.055, boss := STEEL, fi
 
 ## a long shield of hide on a stick, with its lacing
 static func hide_shield(st: Sculpt, h := 0.92, w := 0.48, col := Color(0.55, 0.40, 0.26), pale := Color(0.88, 0.82, 0.68)) -> void:
-	Men.on(st, "off")
+	_strapped(st)
 	var n := 7 if Figures.lv() == 0 else 4
 	var c := 7 if Figures.lv() == 0 else 3
 	var rows: Array = []
@@ -479,28 +484,30 @@ static func pavise(st: Sculpt, bone := "spine_02", field := TEAM, pale := ACCENT
 
 # ---------------------------------------------------------------- what hangs from a man
 
-## sword in its scabbard and a purse
+## sword in its scabbard and a purse: the one swings from the belt, the other lies on the skirt
 static func hip(st: Sculpt, scabbard := true, purse := true, col := DARK.lerp(LEATHER, 0.55)) -> void:
 	if Figures.lv() > 1:
 		return
 	if scabbard:
-		Men.on(st, "pelvis")
-		Figures.prism(st, Vector3(-0.215, 1.030, -0.055), Vector3(-0.300, 0.500, 0.230), Vector2(0.011, 0.026), Vector2(0.008, 0.017), 6, col)
-		Figures.prism(st, Vector3(-0.300, 0.500, 0.230), Vector3(-0.312, 0.430, 0.268), Vector2(0.010, 0.018), Vector2(0.002, 0.003), 6, GOLD.darkened(0.2))
+		Men.on(st, "hip")
+		Figures.prism(st, Vector3(-0.232, 1.018, -0.055), Vector3(-0.312, 0.500, 0.230), Vector2(0.011, 0.026), Vector2(0.008, 0.017), 6, col)
+		Figures.prism(st, Vector3(-0.312, 0.500, 0.230), Vector3(-0.324, 0.430, 0.268), Vector2(0.010, 0.018), Vector2(0.002, 0.003), 6, GOLD.darkened(0.2))
 		if Figures.lv() == 0:
-			Figures.prism(st, Vector3(-0.213, 1.040, -0.060), Vector3(-0.206, 1.085, -0.084), Vector2(0.014, 0.028), Vector2(0.014, 0.028), 6, GOLD.darkened(0.2))
+			Figures.prism(st, Vector3(-0.230, 1.026, -0.060), Vector3(-0.219, 1.080, -0.084), Vector2(0.014, 0.028), Vector2(0.014, 0.028), 6, GOLD.darkened(0.2))
 		Men.off(st)
 	if purse and Figures.lv() == 0:
-		Men.on(st, "pelvis")
-		Figures.loft(st, [[Vector3(0.185, 1.022, -0.050), 0.026, 0.020], [Vector3(0.205, 0.975, -0.050), 0.036, 0.034], [Vector3(0.208, 0.930, -0.050), 0.034, 0.032], [Vector3(0.206, 0.908, -0.050), 0.016, 0.016]], 8, LEATHER.darkened(0.15))
+		Men.on(st, "sk_sr")
+		Figures.loft(st, [[Vector3(0.222, 1.020, -0.050), 0.018, 0.020], [Vector3(0.246, 0.975, -0.050), 0.030, 0.034], [Vector3(0.258, 0.930, -0.050), 0.029, 0.032], [Vector3(0.260, 0.908, -0.050), 0.014, 0.016]], 8, LEATHER.darkened(0.15))
 		Men.off(st)
 
-static func bandolier(st: Sculpt, pots := GOLD) -> void:
-	Men.on(st, "spine_03")
-	Figures.cloth(st, [[Vector3(-0.115, 1.458, -0.030), Vector3(-0.080, 1.466, -0.030)], [Vector3(-0.080, 1.375, -0.126), Vector3(-0.045, 1.392, -0.126)], [Vector3(0.030, 1.255, -0.162), Vector3(0.062, 1.275, -0.158)], [Vector3(0.135, 1.120, -0.124), Vector3(0.160, 1.145, -0.112)]], LEATHER.darkened(0.3), Vector2.ZERO, Vector3.FORWARD)
-	if Figures.lv() == 0:
-		for k in 5:
-			var u := k / 4.0
-			var p := Vector3(lerpf(-0.075, 0.135, u), lerpf(1.355, 1.105, u), -0.142 - 0.026 * sin(u * PI))
+## the strap of the powder flasks (or a plain one) over the left shoulder
+static func bandolier(st: Sculpt, pots := GOLD, flasks := true) -> void:
+	var way := Men.sling(st, -1.0, LEATHER.darkened(0.3) if flasks else pots, 0.040)
+	if Figures.lv() == 0 and flasks:
+		for k in range(0, way.size(), maxi(1, int(way.size() / 6.0))):
+			var q: Array = way[k]
+			Men.on(st, "spine_03")
+			st.fixed = q[2]
+			var p: Vector3 = q[0] + q[1] * 0.012
 			Figures.prism(st, p + Vector3(0, 0.022, 0), p - Vector3(0, 0.030, 0), Vector2(0.012, 0.012), Vector2(0.012, 0.012), 7, pots)
-	Men.off(st)
+			Men.off(st)

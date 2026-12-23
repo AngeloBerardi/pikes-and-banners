@@ -73,7 +73,9 @@ class Part:
                 p=Part(q.P,q.T[q.slot[q.T[:,0]]==i],q.W,q.slot,q.flap,q.N,q.shade).tidy(); p=p.thin(max(4,int(target*(.35*share+.65*len(p.T)/len(q.T))))); o=p if o is None else o+p
             return o
         import bpy
-        me=bpy.data.meshes.new('t'); me.from_pydata(s.P.tolist(),[],s.T.tolist()); me.update(); ob=bpy.data.objects.new('t',me); bpy.context.scene.collection.objects.link(ob)
+        # an edge and its turn-in share their points: thinned together, they stay one line
+        _,one,to=np.unique(np.round(s.P,6),axis=0,return_index=True,return_inverse=True); T0=to.ravel()[s.T]; T0=T0[(T0[:,0]!=T0[:,1])&(T0[:,1]!=T0[:,2])&(T0[:,2]!=T0[:,0])]
+        me=bpy.data.meshes.new('t'); me.from_pydata(s.P[one].tolist(),[],T0.tolist()); me.update(); ob=bpy.data.objects.new('t',me); bpy.context.scene.collection.objects.link(ob)
         md=ob.modifiers.new('d','DECIMATE'); md.ratio=target/len(s.T); md.use_collapse_triangulate=True
         dg=bpy.context.evaluated_depsgraph_get(); ev=ob.evaluated_get(dg); m2=ev.to_mesh(); m2.calc_loop_triangles(); P=np.array([v.co[:] for v in m2.vertices]).reshape(-1,3); T=np.array([t.vertices[:] for t in m2.loop_triangles],int); ev.to_mesh_clear(); bpy.data.objects.remove(ob); bpy.data.meshes.remove(me)
         N=s.normal(); fn=normals(P,T); tr=cKDTree(s.P); d,i=tr.query(P,k=6); w=1/(d+1e-4)**2

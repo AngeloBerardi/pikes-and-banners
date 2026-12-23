@@ -552,6 +552,27 @@ func _looks() -> void:
 			if hip.y < 0.02 or hip.y > 2.1 or hip.distance_to(head) < 0.35 or hip.distance_to(head) > 0.95:
 				lost.append("%s/%d" % [st, slot])
 	check(lost.is_empty(), "men: every movement keeps the bones together (%s)" % [lost])
+	# no frame is missing, and the arm stays behind the shield it carries in every one of them
+	var img := Men._moves()
+	var holes := 0
+	var through: Array = []
+	for st: String in Men.SETS:
+		for slot in 16:
+			var card := img.get_pixel(slot, Men.SETS[st])
+			for f in int(card.b):
+				for b in Men.BONES.size():
+					var q := img.get_pixel(int(card.r) + b * 2, int(card.g) + f)
+					if absf(q.r * q.r + q.g * q.g + q.b * q.b + q.a * q.a - 1.0) > 0.05:
+						holes += 1
+				if st in ["sword", "spear", "throw", "lancer", "rider"] and slot in [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11]:
+					var bones := Men.pose(Men.SETS[st], slot, f / maxf(1.0, card.b - 1.0))
+					var j := Men.joints()
+					var shield := bones[23].affine_inverse()
+					for b in [8, 9]:
+						if (shield * (bones[b] * j[b])).z < 0.045:
+							through.append("%s/%d/%d" % [st, slot, f])
+	check(holes == 0, "men: every frame of every movement is there (%d missing)" % holes)
+	check(through.is_empty(), "men: the arm is behind the shield (%s)" % [through.slice(0, 6)])
 	var empty := 0
 	for key in Aspetto.standard():
 		for v in Aspetto.count(key):

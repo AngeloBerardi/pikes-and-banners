@@ -3,7 +3,8 @@ bones as in BONES, two weights a point, fists closed."""
 import json, numpy as np, os, collections
 SRC=os.environ.get('MEN_SRC',os.path.expanduser('~/men-src'))          # see README.md
 MH=SRC+'/makehuman/makehuman/data/'
-BONES=['pelvis','spine_01','spine_02','spine_03','neck_01','head','clavicle_l','upperarm_l','lowerarm_l','hand_l','clavicle_r','upperarm_r','lowerarm_r','hand_r','thigh_l','calf_l','foot_l','ball_l','thigh_r','calf_r','foot_r','ball_r','weapon','off','nock','cape']
+BONES=['pelvis','spine_01','spine_02','spine_03','neck_01','head','clavicle_l','upperarm_l','lowerarm_l','hand_l','clavicle_r','upperarm_r','lowerarm_r','hand_r','thigh_l','calf_l','foot_l','ball_l','thigh_r','calf_r','foot_r','ball_r','weapon','off','nock','arrow',
+    'sk_fm','sk_fl','sk_sl','sk_bl','sk_bm','sk_br','sk_sr','sk_fr','cloak_a','cloak_b','hip']          # the skirt in eight panels, the cloak in two, what hangs at the hip (clear.py)
 BI={b:i for i,b in enumerate(BONES)}
 PAR={'spine_01':'pelvis','spine_02':'spine_01','spine_03':'spine_02','neck_01':'spine_03','head':'neck_01'}
 for s in 'lr':

@@ -19,6 +19,9 @@ func _initialize() -> void:
 	var pack: Resource = load("res://scripts/battle/model_pack.gd").new()
 	var parts := {}
 	for h in head:
+		if h.has("list"):
+			parts[h["name"]] = PackedStringArray(h["list"])
+			continue
 		f.seek(start + int(h["at"]))
 		var verts := f.get_32()
 		var count := f.get_32()
@@ -41,6 +44,9 @@ func _initialize() -> void:
 			C[i] = Color8(col[i * 4], col[i * 4 + 1], col[i * 4 + 2], col[i * 4 + 3])
 			U[i] = Vector2(uv[i * 2], uv[i * 2 + 1])
 		parts[h["name"]] = [P, N, C, U, idx]
+		if h.has("cover"):
+			# which other parts hide each point (tools/men/layers.py)
+			parts[h["name"]].append(f.get_buffer(verts * 8).to_int64_array())
 		if h.has("pivots"):
 			# limb -> (height, depth) of its joint
 			var piv := PackedVector2Array()

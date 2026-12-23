@@ -1,7 +1,7 @@
 // The men: bodies with bones, moved by real movements. assets/models/moves.res holds, for every
-// way of being armed (a "set") and every deed (a "slot"), the frames of a clip: 26 bones, each a turn
-// (quaternion) and a point. Its first rows are the cards of the clips, row 15 the joints at rest.
-// A vertex says: UV.x = 2 + set, UV.y (.01 to .49) = how much it flutters; UV2.x = bone + 32 * other
+// way of being armed (a "set") and every deed (a "slot"), the frames of a clip: 37 bones (22 of the body,
+// 4 carried things, 8 panels of the skirt, 2 of the cloak, the scabbard), each a turn (quaternion) and a point. Its first rows are the cards of the clips, row 15 the joints at rest.
+// A vertex says: UV.x = 2 + set, UV.y (.01 to .49) = how much it flutters; UV2.x = bone + 64 * other
 // bone, UV2.y = weight of the other one + the lift of a tall mount (whole part: 2 cm steps up, and
 // 128 times 6 cm steps forward).
 // Slots: 0 ready, 1 at ease, 2 walk, 3 run, 4-6 three deeds (blows; for who shoots 4 = loose and
@@ -38,6 +38,49 @@ void men_bone(Layer l, int b, inout vec4 q, inout vec3 p) {
 vec3 q_turn(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 
 float men_hash(float x) { return fract(sin(x * 127.1 + 9.7) * 43758.5453); }
+
+// where a bone is now: what he does over how he stands or goes. Bones 22 and 23 are told from the hand and from
+// the forearm that carry them, so that they stay in the hand while one movement passes into another
+void men_place(int b, Layer b0, Layer b1, Layer over, float loco, bool second, bool legs_free, out vec4 q, out vec3 t) {
+	q = vec4(0.0);
+	t = vec3(0.0);
+	bool carried = b == 22 || b == 23;
+	// who strikes on the march keeps marching with his legs
+	bool low = b == 0 || (b > 13 && b < 22) || (b > 25 && b != 34 && b != 35);
+	float ow = over.w * (low && legs_free ? 1.0 - loco : 1.0);
+	if (ow < 0.999) {
+		if (b0.w > 0.002) { men_bone(b0, b, q, t); }
+		if (b1.w > 0.002) { men_bone(b1, b, q, t); }
+		q = normalize(q);
+	}
+	if (ow > 0.001) {
+		vec4 q1 = vec4(0.0);
+		vec3 t1 = vec3(0.0);
+		Layer o = over;
+		o.w = 1.0;
+		men_bone(o, b, q1, t1);
+		if (!low && !carried && loco > 0.01 && legs_free) {
+			// the trunk of the blow set on the hips of the march
+			vec4 qz = vec4(0.0);
+			vec3 h0 = vec3(0.0);
+			vec3 h1 = vec3(0.0);
+			men_bone(o, 0, qz, h1);
+			// (a structure cannot be picked with ? : here)
+			Layer m = b0;
+			if (second) { m = b1; }
+			m.w = 1.0;
+			men_bone(m, 0, qz, h0);
+			t1 += (h0 - h1) * loco;
+		}
+		if (ow < 0.999) {
+			q = normalize(mix(q, dot(q, q1) < 0.0 ? -q1 : q1, ow));
+			t = mix(t, t1, ow);
+		} else {
+			q = normalize(q1);
+			t = t1;
+		}
+	}
+}
 
 // `gait_t` >= 0: a rider, who keeps time with his horse
 void men_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float time, float gait_t, float gait) {
@@ -93,7 +136,7 @@ void men_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float time,
 			: (shoots && slot != 5 ? 1.0 : smoothstep(0.0, 0.07, p) * (1.0 - smoothstep(0.90, 1.0, p)));
 	}
 
-	ivec2 bones = ivec2(int(rig.x + 0.1) % 32, int(rig.x + 0.1) / 32);
+	ivec2 bones = ivec2(int(rig.x + 0.1) % 64, int(rig.x + 0.1) / 64);
 	float lift = floor(rig.y + 0.0005);
 	float w = clamp(rig.y - lift, 0.0, 1.0);
 	vec3 v0 = vec3(0.0);
@@ -102,45 +145,19 @@ void men_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float time,
 		float share = k == 0 ? 1.0 - w : w;
 		if (share < 0.004) { continue; }
 		int b = k == 0 ? bones.x : bones.y;
-		vec4 q = vec4(0.0);
-		vec3 t = vec3(0.0);
-		// who strikes on the march keeps marching with his legs
-		bool low = b == 0 || (b > 13 && b < 22);
-		float ow = over.w * (low && dead <= 0.0 && act < 3.5 ? 1.0 - loco : 1.0);
-		if (ow < 0.999) {
-			for (int j = 0; j < 2; j++) {
-				if (base[j].w > 0.002) { men_bone(base[j], b, q, t); }
-			}
-			q = normalize(q);
+		vec3 p1 = v;
+		vec3 m1 = n;
+		for (int step = 0; step < 2; step++) {
+			vec4 q;
+			vec3 t;
+			men_place(b, base[0], base[1], over, loco, w1 > 0.5, dead <= 0.0 && act < 3.5, q, t);
+			p1 = q_turn(q, p1 - texelFetch(moves_tex, ivec2(b, 15), 0).xyz) + t;
+			m1 = q_turn(q, m1);
+			if (b != 22 && b != 23) { break; }
+			b = b == 22 ? 13 : (st == 5 || st == 12 ? 9 : 8);
 		}
-		if (ow > 0.001) {
-			vec4 q1 = vec4(0.0);
-			vec3 t1 = vec3(0.0);
-			Layer o = over;
-			o.w = 1.0;
-			men_bone(o, b, q1, t1);
-			if (!low && loco > 0.01 && dead <= 0.0 && act < 3.5) {
-				// the trunk of the blow set on the hips of the march
-				vec4 qz = vec4(0.0);
-				vec3 h0 = vec3(0.0);
-				vec3 h1 = vec3(0.0);
-				men_bone(o, 0, qz, h1);
-				Layer m = base[w1 > 0.5 ? 1 : 0];
-				m.w = 1.0;
-				men_bone(m, 0, qz, h0);
-				t1 += (h0 - h1) * loco;
-			}
-			if (ow < 0.999) {
-				q = normalize(mix(q, dot(q, q1) < 0.0 ? -q1 : q1, ow));
-				t = mix(t, t1, ow);
-			} else {
-				q = normalize(q1);
-				t = t1;
-			}
-		}
-		vec3 at = texelFetch(moves_tex, ivec2(b, 15), 0).xyz;
-		v0 += (q_turn(q, v - at) + t) * share;
-		n0 += q_turn(q, n) * share;
+		v0 += p1 * share;
+		n0 += m1 * share;
 	}
 	v = v0;
 	n = normalize(n0);
