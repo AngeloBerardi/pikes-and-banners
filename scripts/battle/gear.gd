@@ -497,7 +497,7 @@ static func hip(st: Sculpt, scabbard := true, purse := true, col := DARK.lerp(LE
 		Men.off(st)
 	if purse and Figures.lv() == 0:
 		Men.on(st, "sk_sr")
-		Figures.loft(st, [[Vector3(0.222, 1.020, -0.050), 0.018, 0.020], [Vector3(0.246, 0.975, -0.050), 0.030, 0.034], [Vector3(0.258, 0.930, -0.050), 0.029, 0.032], [Vector3(0.260, 0.908, -0.050), 0.014, 0.016]], 8, LEATHER.darkened(0.15))
+		Figures.loft(st, [[Vector3(0.206, 1.020, -0.050), 0.018, 0.020], [Vector3(0.232, 0.975, -0.050), 0.030, 0.034], [Vector3(0.246, 0.930, -0.050), 0.029, 0.032], [Vector3(0.250, 0.908, -0.050), 0.014, 0.016]], 8, LEATHER.darkened(0.15))
 		Men.off(st)
 
 ## the strap of the powder flasks (or a plain one) over the left shoulder

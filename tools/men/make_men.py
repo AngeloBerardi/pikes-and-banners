@@ -112,15 +112,25 @@ def make_moves(out,only=None):
     (turn, then point), in columns; row 15 holds the joints at rest; card = (column, first row, frames, seconds, minus if it does not loop)"""
     import moves as Mv, clear as C
     from scipy.spatial.transform import Rotation as Ro
-    t0=time.time(); m=Pt.build(); r=m.r; S=Mv.Sets(r); a=np.arange(36)*2*np.pi/36; ring=np.concatenate([m.fall(y,a,.0) for y in(.95,.88,.81,.74,.67,.60,.53)]); q=m.cloak().P; q=q[(q[:,1]<1.32)&(q[:,2]>.03)]; q=q[::max(1,len(q)//160)]
-    S.hang=C.Hang(S.cl,(ring,C.panel_weights(ring[:,0],ring[:,2])),(q,Pt.ss(1.06,.86,q[:,1])),np.linspace([-.215,1.03,-.055],[-.312,.43,.268],9)); short=q[q[:,1]>.78]
+    t0=time.time(); m=Pt.build(); r=m.r; keep=os.environ.get('MEN_CACHE'); todo=[st for st in Mv.SETS if not only or st in only]          # MEN_CACHE: a folder where each set is kept, to make only some of them again
+    import multiprocessing as mp
+    global _one
+    def _one(st):
+        S=Mv.Sets(r); S.hang=C.Hang(S.cl); o=getattr(S,st)(); o.setdefault('spare',o['ease']); print(st,'%.0f s'%(time.time()-t0),'cloth still in the leg, worst %.3f m'%max(v for k,v in S.told),flush=True)
+        if keep: import pickle; pickle.dump({k:(c.D,c.p,c.W,c.secs,c.loop) for k,c in o.items()},open('%s/%s.pkl'%(keep,st),'wb'))
+        return o
+    with mp.get_context('fork').Pool(os.cpu_count()) as pool: made=dict(zip(todo,pool.map(_one,todo,1)))
+    if keep and only:
+        import pickle
+        for st in Mv.SETS:
+            if st not in made and os.path.exists('%s/%s.pkl'%(keep,st)): made[st]={k:Mv.Clip(*v) for k,v in pickle.load(open('%s/%s.pkl'%(keep,st),'rb')).items()}
+        only=None
     NB=len(B.BONES); rest=np.vstack([r.pos,np.repeat(Mv.GRIP[None],4,0),C.HINGES]); H=512; step=2*NB; col=0; row=16; cards=np.zeros((len(Mv.SETS),16,4),np.float32); tex=np.zeros((H,step*24,4),np.float32); used={}; n=0
     for i,st in enumerate(Mv.SETS):
         if only and st not in only: continue
-        if i>=10: S.hang.ck=(short,Pt.ss(1.06,.86,short[:,1]))                 # who rides wears it short
-        o=getattr(S,st)(); o.setdefault('spare',o['ease'])
+        o=made[st]
         for j,sl in enumerate(Mv.SLOTS):
-            c=o[sl]; F=len(c.D); key=(st,id(c))
+            c=o[sl]; F=len(c.D); key=(st,c.D.tobytes()[:4096]+c.p.tobytes()+c.W[0][1].tobytes())
             if key not in used:
                 D=np.concatenate([c.D]+[w[0][:,None] for w in c.W],1); p=np.concatenate([c.p]+[w[1][:,None] for w in c.W],1); assert D.shape[1]==NB
                 # weapon and shield are told from the hand and the forearm that carry them
@@ -130,7 +140,6 @@ def make_moves(out,only=None):
                 if row+F>H: col+=1; row=0
                 k=q*0; k[...,:3]=p; b=np.stack([q,k],2).reshape(F,step,4); tex[row:row+F,col*step:(col+1)*step]=b; used[key]=(col*step,row,F); row+=F; n+=F
             x,y,F=used[key]; cards[i,j]=(x,y,F,c.secs if c.loop else -c.secs)
-        print(st,'frames so far',n,'%.0f s'%(time.time()-t0),'cloth still in the leg, worst %.3f m'%max(v for k,v in S.told if k==st),flush=True)
     W=(col+1)*step; tex=tex[:,:W]
     for i in range(len(Mv.SETS)): tex[i,:16]=cards[i]
     tex[15,:NB,:3]=rest                      # where each bone sits in the resting shape

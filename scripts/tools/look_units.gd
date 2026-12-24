@@ -29,6 +29,10 @@ func _ready() -> void:
 		if a.begins_with("--only=men"):
 			_cast(mat, a.trim_prefix("--only=men").trim_prefix(":"))
 			return
+		if a.begins_with("--only=round"):
+			g.visible = false
+			_round(mat, a.trim_prefix("--only=round").trim_prefix(":"))
+			return
 		if a.begins_with("--only=film"):
 			_film(mat, a.trim_prefix("--only=film").trim_prefix(":"))
 			return
@@ -138,15 +142,69 @@ func _cast(mat: ShaderMaterial, list: String) -> void:
 			stops.append(["%s_face" % kind, Vector3(wide - 0.45, 1.75 if not mounted else 2.6, z + 1.75), Vector3(wide, 1.42 if not mounted else 2.2, z)])
 	_shoot()
 
+## one man at a time from six sides, in every deed: what goes through what is seen here
+## (--only=round:sword,pike; four pictures each, four poses a picture; --resolution 1920x1600)
+const ROUND := [[Color(0.1, 0, 0, 0), Color(0.3, 0, 0, 0.96), Color(0.5, 1.0, 0, 0.96), Color(0.7, 1.6, 0, 0.96)],
+	[Color(0.4, 0, 0.22, 0.96), Color(0.4, 0, 0.45, 0.96), Color(0.6, 0, 1.22, 0.96), Color(0.6, 0, 1.45, 0.96)],
+	[Color(0.8, 0, 2.22, 0.96), Color(0.8, 0, 2.45, 0.96), Color(0.15, 0, 3.35, 0.96), Color(0.2, 0, 0, 4.96)],
+	[Color(0.55, 0, 0, 8), Color(0.75, 1.6, 0, 12), Color(0.35, 0, 4.45, 0.96), Color(0.45, 0, 0, 16)]]
+func _round(mat: ShaderMaterial, list: String) -> void:
+	for c in get_children():
+		if c is WorldEnvironment:
+			c.environment.background_mode = Environment.BG_COLOR
+			c.environment.background_color = Color(0.55, 0.57, 0.60)
+	var ink := ShaderMaterial.new()
+	ink.shader = load("res://shaders/soldier_ink.gdshader")
+	mat.next_pass = ink
+	var kinds := Array(list.split(","))
+	cam = Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	add_child(cam)
+	for k in kinds.size():
+		var mounted := BattleView.MOUNTED.has(kinds[k])
+		var wide := 3.0 if mounted else 1.45
+		var tall := 3.6 if mounted else 2.15
+		for sheet in ROUND.size():
+			var m := MultiMesh.new()
+			m.transform_format = MultiMesh.TRANSFORM_3D
+			m.use_custom_data = true
+			m.use_colors = true
+			m.mesh = MeshKit.soldier(kinds[k])
+			m.instance_count = 24
+			var o := Vector3(k * 60.0, sheet * -40.0, 0)
+			for q in 24:
+				var row := q / 6
+				m.set_instance_transform(q, Transform3D(Basis(Vector3.UP, PI + (q % 6) * TAU / 6.0), o + Vector3((q % 6 - 2.5) * wide, (1.5 - row) * tall, 0)))
+				m.set_instance_color(q, Color.WHITE)
+				m.set_instance_custom_data(q, ROUND[sheet][row])
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = m
+			mi.material_override = mat
+			mi.custom_aabb = AABB(o - Vector3(15, 12, 5), Vector3(30, 24, 10))
+			add_child(mi)
+			var at := o + Vector3(0, 1.0 if not mounted else 1.45, 0)
+			stops.append(["%s_%d" % [kinds[k], sheet], at + Vector3(0, 1.5, 9.0), at, tall * 4.0])
+	cam.position = stops[0][1]
+	cam.look_at(stops[0][2])
+	cam.size = stops[0][3]
+
 ## the same men in motion, a picture each frame, to be sewn into a film
 ## (--only=film or film:sword,pike,...; run it with --fixed-fps 24)
 var film: Array = []       # [multimesh, kind] of who plays
 var film_t := 0.0
+var film_sides := false
 func _film(mat: ShaderMaterial, list: String) -> void:
 	var ink := ShaderMaterial.new()
 	ink.shader = load("res://shaders/soldier_ink.gdshader")
 	mat.next_pass = ink
+	# film:sides:sword = one man only, from four sides at once
+	film_sides = list.begins_with("sides:")
+	list = list.trim_prefix("sides:")
 	var kinds: Array = Array(list.split(",")) if list != "" else ["sword", "pike", "archer", "zweihander", "spear"]
+	var wide := 1.45
+	if film_sides:
+		kinds = [kinds[0], kinds[0], kinds[0], kinds[0]]
+		wide = 3.1 if BattleView.MOUNTED.has(kinds[0]) else 1.9
 	for k in kinds.size():
 		var m := MultiMesh.new()
 		m.transform_format = MultiMesh.TRANSFORM_3D
@@ -158,8 +216,8 @@ func _film(mat: ShaderMaterial, list: String) -> void:
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = m
 		mi.material_override = mat
-		mi.position = Vector3((k - (kinds.size() - 1) * 0.5) * 1.45, 0, absf(k - (kinds.size() - 1) * 0.5) * -0.5)
-		mi.rotation.y = PI * 0.86
+		mi.position = Vector3((k - (kinds.size() - 1) * 0.5) * wide, 0, absf(k - (kinds.size() - 1) * 0.5) * (0.0 if film_sides else -0.5))
+		mi.rotation.y = PI * 0.86 + (k * PI * 0.5 if film_sides else 0.0)
 		mi.custom_aabb = AABB(Vector3(-4, -1, -4), Vector3(8, 7, 8))
 		add_child(mi)
 		film.append([m, kinds[k]])
@@ -168,14 +226,18 @@ func _film(mat: ShaderMaterial, list: String) -> void:
 	add_child(cam)
 	cam.position = Vector3(0, 1.7, 1.42 * kinds.size() + 0.9)
 	cam.look_at(Vector3(0, 1.08, 0))
+	if film_sides:
+		cam.position = Vector3(0, 1.3 + wide * 0.35, wide * 2.85)
+		cam.look_at(Vector3(0, 0.62 + wide * 0.22, 0))
 
 func _film_step(d: float) -> void:
 	film_t += d
 	for k in film.size():
 		var m: MultiMesh = film[k][0]
-		var t := film_t - k * 0.12
+		var t := film_t - (0.0 if film_sides else k * 0.12)
 		var shoots := Outfits.shoots(film[k][1])
-		var c := Color(0.13 + k * 0.21, 0.0, 0.0, float(k % 2))
+		var side := 0.0 if film_sides else float(k % 2)
+		var c := Color(0.13 + (0.0 if film_sides else k * 0.21), 0.0, 0.0, side)
 		# at ease, on guard, three deeds, a blow taken, a march, a run, the cheer
 		if t < 11.0:
 			c.a += 0.95 * smoothstep(1.2, 2.1, t)
@@ -188,13 +250,17 @@ func _film_step(d: float) -> void:
 		c.g = 1.0 * smoothstep(8.4, 8.7, t) + 0.6 * smoothstep(9.9, 10.2, t)
 		if t > 11.6:
 			c.g = 0.0
-			c.a = float(k % 2) + 8.0
+			c.a = side + 8.0
+		if film_sides and t > 13.4:
+			# knocked down and up again, then he rests on the grass
+			c.a = side + (16.0 if t > 16.0 else 0.95)
+			c.b = 4.0 + clampf((t - 13.4) / 2.3, 0.002, 0.99) if t < 15.7 else 0.0
 		elif t > 11.2:
 			c.g *= 1.0 - (t - 11.2) / 0.4
 		m.set_instance_custom_data(0, c)
 		m.set_instance_transform(0, Transform3D.IDENTITY)
 	get_viewport().get_texture().get_image().save_jpg(out + "/f_%04d.jpg" % frame, 0.93)
-	if film_t > 13.4:
+	if film_t > (18.2 if film_sides else 13.4):
 		get_tree().quit()
 
 ## every wild beast, two by two (--only=beasts)
@@ -268,6 +334,8 @@ func _process(_d: float) -> void:
 				return
 			cam.position = stops[i + 1][1]
 			cam.look_at(stops[i + 1][2])
+			if (stops[i + 1] as Array).size() > 3:
+				cam.size = stops[i + 1][3]
 		return
 	if troop_mode:
 		if frame % 12 == 0:
