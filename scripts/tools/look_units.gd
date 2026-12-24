@@ -33,6 +33,9 @@ func _ready() -> void:
 			g.visible = false
 			_round(mat, a.trim_prefix("--only=round").trim_prefix(":"))
 			return
+		if a.begins_with("--only=stride"):
+			_strides(mat, a.get_slice(":", 1) if ":" in a else "horse,deer,tiger,elephant")
+			return
 		if a.begins_with("--only=film"):
 			_film(mat, a.trim_prefix("--only=film").trim_prefix(":"))
 			return
@@ -184,6 +187,56 @@ func _round(mat: ShaderMaterial, list: String) -> void:
 			add_child(mi)
 			var at := o + Vector3(0, 1.0 if not mounted else 1.45, 0)
 			stops.append(["%s_%d" % [kinds[k], sheet], at + Vector3(0, 1.5, 9.0), at, tall * 4.0])
+	cam.position = stops[0][1]
+	cam.look_at(stops[0][2])
+	cam.size = stops[0][3]
+
+## the beasts moment by moment, from the side (--only=stride:horse,wolf,cav,...: beasts or riders): walk, trot,
+## gallop, strike, stumble, graze and rest, death
+func _strides(mat: ShaderMaterial, list: String) -> void:
+	for c in get_children():
+		if c is WorldEnvironment:
+			c.environment.background_mode = Environment.BG_COLOR
+			c.environment.background_color = Color(0.55, 0.57, 0.60)
+	for c in get_children():
+		if c is MeshInstance3D:
+			c.visible = false
+	var ink := ShaderMaterial.new()
+	ink.shader = load("res://shaders/soldier_ink.gdshader")
+	mat.next_pass = ink
+	var kinds := Array(list.split(","))
+	cam = Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	add_child(cam)
+	for k in kinds.size():
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.use_custom_data = true
+		m.use_colors = true
+		m.mesh = MeshKit.soldier(kinds[k]) if BattleView.MESHES.has(kinds[k]) else Fauna.model("wildhorse" if kinds[k] == "horse" else kinds[k])
+		var box := m.mesh.get_aabb()
+		var wide := box.size.z * 1.18
+		var tall := box.size.y * 1.22
+		m.instance_count = 56
+		var o := Vector3(k * 90.0, 0, 0)
+		for q in 56:
+			var row := q / 8
+			var u := (q % 8) / 8.0
+			var c: Color = [Color(u / 5.0, 0.36, 0, 0), Color(u / 5.0, 1.0, 0, 0), Color(u / 5.0, 1.6, 0, 0), Color(0.5, 0, 0.06 + u * 0.8, 0), Color(0.5, 0, 4.06 + u * 0.9, 0),
+				Color(u * 0.3, 0, 0, 20.0 if q % 8 < 5 else 16.0), Color(0.5, -0.1 - u, 0, 0)][row]
+			var bs := Basis(Vector3.UP, PI * 0.5 + 0.22)
+			if row == 6:
+				bs = bs * Basis(Vector3.BACK, -smoothstep(0.0, 0.8, u) * PI * 0.5)
+			m.set_instance_transform(q, Transform3D(bs, o + Vector3((q % 8 - 3.5) * wide, (3 - row) * tall, 0)))
+			m.set_instance_color(q, Color.WHITE)
+			m.set_instance_custom_data(q, c)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = m
+		mi.material_override = mat
+		mi.custom_aabb = AABB(o - Vector3(40, 40, 9), Vector3(80, 80, 18))
+		add_child(mi)
+		var at := o + Vector3(0, tall * 0.42, 0)
+		stops.append(["stride_%s" % kinds[k], at + Vector3(0, 1.5, 12.0), at, maxf(tall * 7.1, wide * 8.2)])
 	cam.position = stops[0][1]
 	cam.look_at(stops[0][2])
 	cam.size = stops[0][3]

@@ -470,6 +470,9 @@ static func horse(st: Sculpt, hc: Color, barded: bool, o := {}) -> void:
 		out *= shade
 		out.a = 0.5
 		return out
+	st.beast = 0
+	st.back = PackedVector2Array([Vector2(1.32, 0.36), Vector2(1.26, 0.05), Vector2(1.26, -0.26)])
+	st.draped = barded
 	st.add_arrays(horse_part("body"), paint)
 	st.add_arrays(horse_part("mane"), paint)
 	if o.get("saddle", true):

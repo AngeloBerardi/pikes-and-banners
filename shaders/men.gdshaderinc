@@ -82,9 +82,9 @@ void men_place(int b, Layer b0, Layer b1, Layer over, float loco, bool second, b
 	}
 }
 
-// `gait_t` >= 0: a rider, who keeps time with his horse
-void men_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float time, float gait_t, float gait) {
-	int st = int(uv.x - 1.5);
+// `beat` >= 0: a rider, who keeps time with his mount: how far it is in its trot and in its gallop
+void men_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float time, vec2 beat) {
+	int st = int(uv.x - 1.5) % 16;
 	bool rides = st >= 10;
 	bool shoots = (st >= 5 && st <= 8) || st >= 12;
 	float dead = clamp(-c.g, 0.0, 1.0);
@@ -123,7 +123,10 @@ void men_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float time,
 	float own = 0.92 + 0.16 * men_hash(id + 5.0);
 	base[0].u = time * own / abs(base[0].card.w) + id * 7.0;
 	base[1].u = time * own / abs(base[1].card.w) + id * 7.0;
-	if (rides && gait_t >= 0.0 && gait > 0.5) { base[0].u = gait_t; base[1].u = gait_t; }
+	if (beat.x >= 0.0 && s0 == 2) { base[0].u = beat.x; }
+	if (beat.x >= 0.0 && s1 == 2) { base[1].u = beat.x; }
+	if (beat.y >= 0.0 && (s1 == 3 || s1 == 11)) { base[1].u = beat.y; }
+	if (beat.y >= 0.0 && s0 == 11) { base[0].u = beat.y; }
 	if (dead > 0.0) {
 		over.card = texelFetch(moves_tex, ivec2(12 + int(act), st), 0);
 		over.u = dead;
