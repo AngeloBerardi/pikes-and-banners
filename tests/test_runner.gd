@@ -542,6 +542,9 @@ func _looks() -> void:
 	Figures.level = 0
 	check(bare.is_empty(), "men: every kind has a body and arms (%s)" % [bare])
 	check(heavy.is_empty(), "men: the farther, the lighter (%s)" % [heavy])
+	# phones cannot read the movements back from the texture: they are read from the file
+	var stored := MovesData.read()
+	check(stored != null and stored.get_data() == (load(MovesData.FILE) as ImageTexture).get_image().get_data(), "men: the movements read from the file are those of the texture")
 	var lost: Array = []
 	for st: String in Men.SETS:
 		for slot in 16:
