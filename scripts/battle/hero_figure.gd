@@ -15,7 +15,11 @@ const ARM := Figures.ARM
 
 ## swap the team markers for the company's colours and mark every colour as final
 static func _finish(src: ArrayMesh, look: Dictionary) -> ArrayMesh:
-	var arr := src.surface_get_arrays(0)
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _final(src.surface_get_arrays(0), look))
+	return m
+
+static func _final(arr: Array, look: Dictionary) -> Array:
 	var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
 	var team := Aspetto.colour(look)
 	var trim := Aspetto.accent(look)
@@ -29,9 +33,7 @@ static func _finish(src: ArrayMesh, look: Dictionary) -> ArrayMesh:
 		c.a = 0.502 - (1.0 - c.a) if c.a > 0.9 else 0.502
 		cols[k] = c
 	arr[Mesh.ARRAY_COLOR] = cols
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return m
+	return arr
 
 ## a mesh built with the soldiers' markers, dressed as the captain: his colours and his skin
 static func dress(src: ArrayMesh, look: Dictionary) -> ArrayMesh:
@@ -114,11 +116,11 @@ static func _wear(st: Sculpt, look: Dictionary, rides: bool) -> void:
 	Men.tuck(st)
 
 ## the charge laid on a curved surface: `place` turns a point of the square (-0.5 .. 0.5) into space
-static func emblem_on(st: Sculpt, look: Dictionary, place: Callable, out: Vector3, col: Color) -> void:
+static func emblem_on(st: Sculpt, look: Dictionary, place: Callable, out: Vector3, col: Color, deep := 2) -> void:
 	for poly: PackedVector2Array in Aspetto.emblem_shapes(int(look.get("emblem", 0))):
 		var idx := Geometry2D.triangulate_polygon(poly)
 		for i in range(0, idx.size(), 3):
-			_lay(st, poly[idx[i]], poly[idx[i + 1]], poly[idx[i + 2]], place, out, col, 2)
+			_lay(st, poly[idx[i]], poly[idx[i + 1]], poly[idx[i + 2]], place, out, col, deep)
 
 static func _lay(st: Sculpt, a: Vector2, b: Vector2, c: Vector2, place: Callable, out: Vector3, col: Color, deep: int) -> void:
 	if deep > 0:
@@ -153,17 +155,25 @@ static func bust(look: Dictionary) -> ArrayMesh:
 
 ## standing, sword in hand and shield on the arm
 static func foot(look: Dictionary, pose := true) -> ArrayMesh:
+	var m := _foot(look).commit()
+	return _finish(Men.still(m, Men.Slot.EASE, 0.1) if pose else m, look)
+
+static func _foot(look: Dictionary) -> Sculpt:
 	var st := Figures._st()
 	st.set_id = Men.SETS["sword"]
 	_wear(st, look, false)
 	Gear.sword(st, 0.86, 0.025, GOLD)
 	Gear.hip(st)
 	_shield(st, look)
-	var m := st.commit()
-	return _finish(Men.still(m, Men.Slot.EASE, 0.1) if pose else m, look)
+	return st
 
 ## in the saddle of his own horse
 static func rider(look: Dictionary, pose := true) -> ArrayMesh:
+	var m := _rider(look).commit()
+	return _finish(Men.still(m, Men.Slot.READY, 0.0) if pose else m, look)
+
+## his horse, with nobody in the saddle
+static func _steed(look: Dictionary) -> Sculpt:
 	var st := Figures._st()
 	var hc: Color = Aspetto.COATS[look["horse"]]
 	var bard := int(look["bard"])
@@ -172,17 +182,50 @@ static func rider(look: Dictionary, pose := true) -> ArrayMesh:
 		o["pinto"] = Color(0.42, 0.24, 0.13)
 	var trim := Aspetto.accent(look)
 	Figures.horse(st, hc, bard == 1, o)
-	st.set_id = Men.SETS["rider"]
-	Outfits.room(st)
 	st.limb = 7
 	if bard == 1 and int(look["emblem"]) > 0:
 		emblem(st, look, Vector3(0.408, 0.96, 0.48), Vector3.FORWARD, Vector3.UP, 0.32, 0.34, trim)
 		emblem(st, look, Vector3(-0.408, 0.96, 0.48), Vector3.BACK, Vector3.UP, 0.32, 0.34, trim)
+	return st
+
+static func _rider(look: Dictionary) -> Sculpt:
+	var st := _steed(look)
+	st.set_id = Men.SETS["rider"]
+	Outfits.room(st)
 	_wear(st, look, true)
 	Gear.sword(st, 0.92, 0.026, GOLD)
 	_shield(st, look, 0.54, 0.42)
-	var m := st.commit()
-	return _finish(Men.still(m, Men.Slot.READY, 0.0) if pose else m, look)
+	return st
+
+# ---------------------------------------------------------------- made aside, while he is on show
+
+static var busy := false     # a figure is being made in another thread: whoever makes others waits (Portraits)
+
+## what `figure` needs from the disk, loaded beforehand
+static func prepare() -> void:
+	Men.joints()
+	Men.parts()
+	Figures.horse_part("body")
+
+## the arrays of a figure with its bones still in it ("foot", "rider", "steed"). It never speaks to the
+## renderer, so it can run in another thread; only one at a time (the makers keep notes in static variables)
+static func figure(look: Dictionary, kind: String) -> Array:
+	var fine := Figures.fine
+	var lo := Figures.lo
+	Figures.fine = 2
+	Figures.lo = false
+	var st := _foot(look) if kind == "foot" else (_rider(look) if kind == "rider" else _steed(look))
+	Figures.fine = fine
+	Figures.lo = lo
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = st.pos
+	arr[Mesh.ARRAY_NORMAL] = st.nrm
+	arr[Mesh.ARRAY_COLOR] = st.col
+	arr[Mesh.ARRAY_TEX_UV] = st.uvs
+	arr[Mesh.ARRAY_TEX_UV2] = st.rig
+	arr[Mesh.ARRAY_INDEX] = st.idx
+	return _final(arr, look)
 
 ## the company's banner: its colour, its arms on both faces
 ## a war banner on its pole: a woven cloth that waves (shaders/solid*.gdshader), cut in two tails,
@@ -222,8 +265,9 @@ static func flag(look: Dictionary) -> ArrayMesh:
 	var wood := Color(0.48, 0.33, 0.2)
 	banner_cloth(st, coat, trim, wood)
 	if int(look["emblem"]) > 0:
-		emblem(st, look, Vector3(0.75, 5.08, 0.031), Vector3.RIGHT, Vector3.UP, 1.06, 1.0, trim)
-		emblem(st, look, Vector3(0.75, 5.08, -0.031), Vector3.LEFT, Vector3.UP, 1.06, 1.0, trim)
+		# cut fine, so that it waves with the cloth it lies on
+		for side: float in [1.0, -1.0]:
+			emblem_on(st, look, func(q: Vector2) -> Vector3: return Vector3(0.75 + q.x * side * 1.06, 5.08 + q.y, 0.031 * side), Vector3.BACK * side, trim, 3)
 	else:
 		Figures.box(st, Vector3(0.75, 5.1, 0.0), Vector3(1.4, 0.24, 0.06), trim)
 	return _finish(st.commit(), look)

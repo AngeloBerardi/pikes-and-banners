@@ -25,7 +25,7 @@ var _in := 1.0                      # 0..1, the eye coming in as you arrive
 ## spec: kind ("town", "castle", "village", "abbey", "inn", "ruin", "lair"), seed, banner, capital,
 ## hour, weather, camp (bool), panel (share of the width covered on the left), drift (bool), season
 ## the town in the afternoon, dimmed: the room behind the setting-up screens
-static func behind(root: Control, seed_n := 21, dim := 0.58) -> void:
+static func behind(root: Control, seed_n := 21, dim := 0.58) -> Vista:
 	var v := Vista.new()
 	v.setup({"kind": "town", "seed": seed_n, "capital": true, "banner": Color(0.62, 0.13, 0.1), "camp": true, "hour": 17.2})
 	root.add_child(v)
@@ -35,6 +35,22 @@ static func behind(root: Control, seed_n := 21, dim := 0.58) -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return v
+
+## drawn a few times and then left as a painting: when something else on the screen is alive (the
+## stage of the captain), it costs nothing and does not change with the light of the other
+func freeze() -> void:
+	var vp := cam.get_viewport() as SubViewport
+	var paint := func(n: int) -> void:
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		for k in n:
+			await get_tree().process_frame
+		if is_inside_tree():
+			vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	set_process(false)
+	life.process_mode = Node.PROCESS_MODE_DISABLED
+	resized.connect(func(): paint.call(3))
+	paint.call(4)
 
 func setup(p: Dictionary) -> void:
 	spec = p
