@@ -1171,6 +1171,7 @@ func update(alpha: float) -> void:
 	var turn := 1.0 - exp(-maxf(flow, dt) * 11.0)
 	var settle := 1.0 - exp(-flow * 7.0)
 	var hurry := flow * 7.0
+	var fights := sim.phase == "battle" and px.size() == sim.n
 	for i in sim.n:
 		var g := group_of[i]
 		var b: PackedFloat32Array = gbuf[g]
@@ -1240,25 +1241,24 @@ func update(alpha: float) -> void:
 				_fall(b, o, i, h, x, y, Basis(Vector3(xx, 0, xz), Vector3.UP, Vector3(zx, 0, zz)), horse[g] == 1, flow)
 				continue
 		# how he goes: by the ground he has covered, not by the order he was given
-		var ground := Vector2(x - was_x[i], y - was_y[i]).length()
+		var routs: bool = running[r.id]
+		if sim.smov[i] == 1 or haste[i] > 0.01 or gait[i] > 0.0 or not fights:
+			var ground := Vector2(x - was_x[i], y - was_y[i]).length()
+			if st == 0:
+				haste[i] = lerpf(haste[i], Vector2(sim.sx[i] - px[i], sim.sy[i] - py[i]).length() / BattleSim.DT if sim.smov[i] == 1 else 0.0, settle) if fights else 0.0
+			var speed := haste[i] / S
+			var mv := Gait.pace(speed, s_of, gait[i])
+			if routs and mv > 0.9:
+				mv = 1.6
+			gait[i] = move_toward(gait[i], mv, flow * (3.4 if mv > gait[i] else 3.0) * (0.6 if horse[g] == 1 else 1.0))
+			if ground < 1.5 and ground > 0.0:
+				# who gives ground with his face to the enemy walks backward
+				var back := fights and (sim.sx[i] - px[i]) * fx + (sim.sy[i] - py[i]) * fy < -0.35 * haste[i] * BattleSim.DT
+				var part := Gait.stride(ground / S, speed, gait[i], s_of, guard[i] if mood[i] == 3 else 0.0)
+				foot[i] = fposmod(foot[i] + (-part if back else part), 1.0)
 		was_x[i] = x
 		was_y[i] = y
-		var routs: bool = running[r.id]
-		if sim.phase == "battle" and px.size() == sim.n and st == 0:
-			haste[i] = lerpf(haste[i], Vector2(sim.sx[i] - px[i], sim.sy[i] - py[i]).length() / BattleSim.DT if sim.smov[i] == 1 else 0.0, settle)
-		elif st == 0:
-			haste[i] = 0.0
-		var speed := haste[i] / S
-		var mv := Gait.pace(speed, s_of, gait[i])
-		if routs and mv > 0.9:
-			mv = 1.6
-		gait[i] = move_toward(gait[i], mv, flow * (3.4 if mv > gait[i] else 3.0) * (0.6 if horse[g] == 1 else 1.0))
-		if ground < 1.5 and ground > 0.0:
-			# who gives ground with his face to the enemy walks backward
-			var back := (sim.sx[i] - px[i]) * fx + (sim.sy[i] - py[i]) * fy < -0.35 * haste[i] * BattleSim.DT if px.size() == sim.n else false
-			var part := Gait.stride(ground / S, speed, gait[i], s_of, guard[i] if mood[i] == 3 else 0.0)
-			foot[i] = fposmod(foot[i] + (-part if back else part), 1.0)
-		# the deed: which one (0-2) + how far it has flow. Who shoots draws before the volley, then
+		# the deed: which one (0-2) + how far it has gone. Who shoots draws before the volley, then
 		# lets fly and loads; in the melee he kicks and shoves like anybody
 		var want := -1
 		var want_u := 0.0
@@ -1285,7 +1285,8 @@ func update(alpha: float) -> void:
 				elif want < 0 and force >= 0.05 and hit < 5.5:
 					want = 3
 					want_u = hit / 5.5
-		_do(i, want, want_u, flow, hurry, styles[g] == 1)
+		if want >= 0 or act[i] >= 0:
+			_do(i, want, want_u, flow, hurry, styles[g] == 1)
 		var deed := 0.0
 		if act[i] >= 0:
 			var at_u := clampf(act_u[i], 0.002, 0.99)
@@ -1298,7 +1299,8 @@ func update(alpha: float) -> void:
 		b[o] = xx * S; b[o + 1] = 0.0; b[o + 2] = zx * S; b[o + 3] = x
 		b[o + 4] = 0.0; b[o + 5] = S; b[o + 6] = 0.0; b[o + 7] = h
 		b[o + 8] = xz * S; b[o + 9] = 0.0; b[o + 10] = zz * S; b[o + 11] = y
-		_reel(b, o, i, sim.tick - sim.shit[i] + alpha, h, x, y, Basis(Vector3(xx, 0, xz), Vector3.UP, Vector3(zx, 0, zz)))
+		if act[i] == 4 or sim.tick - sim.shit[i] < 6:
+			_reel(b, o, i, sim.tick - sim.shit[i] + alpha, h, x, y, Basis(Vector3(xx, 0, xz), Vector3.UP, Vector3(zx, 0, zz)))
 		# he cheers, sets his feet, runs for his life: from how he stood to that, and back, never at once
 		var aim := 0
 		if cheer_side == r.side:
