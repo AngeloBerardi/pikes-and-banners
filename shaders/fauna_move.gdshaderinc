@@ -67,24 +67,50 @@ void fauna_move(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec3 root, float 
 		return;
 	}
 	if (uv.x > 1.5) {
-		// a peasant at his work: he swings the hoe, stops to breathe, turns to the next clod
+		// a peasant at his work: four strokes of the hoe, then he straightens up and turns to the next clod
 		float beat = t * (0.26 + 0.05 * id) + phase;
-		float rest = step(0.72, fract(beat * 0.21 + id));
-		soldier_anim(v, n, uv, rig, vec4(id, 0.0, rest > 0.5 ? 0.0 : clamp(fract(beat), 0.002, 0.99), 0.0), t);
-		turn_y(v, n, vec2(0.0), phase + floor(beat * 0.2) * 0.9);
+		float set_of = beat / 5.0;
+		float q = fract(set_of);
+		float strokes = q < 0.2 ? 0.0 : clamp(fract(beat), 0.002, 0.99);
+		float turning = smoothstep(0.04, 0.16, q);
+		float shuffles = smoothstep(0.02, 0.06, q) * (1.0 - smoothstep(0.14, 0.18, q));
+		soldier_anim(v, n, uv, rig, vec4(id, 0.34 * shuffles, strokes, 0.0), t, -1.0);
+		turn_y(v, n, vec2(0.0), phase + (floor(set_of) + turning) * 0.9);
 		return;
 	}
-	float moving = abs(cos(t * 0.23 + phase));
+	// the small ones: they stay, glance about by quick starts, bend to the ground, then hop on to another spot
+	float round_t = 8.0 + 8.0 * men_hash(id + 2.3);
+	float clock = t / round_t + id * 11.0;
+	float lap = floor(clock);
+	float x = clamp((clock - lap) / 0.24, 0.0, 1.0);
+	float going = sin(x * 3.14159);
+	float gone = 1.5 * (mod(lap, 512.0) + smoothstep(0.0, 1.0, x));
+	float hop = abs(sin(x * 3.14159 * 4.0)) * going;
+	float still = 1.0 - smoothstep(0.0, 0.3, going);
+	v.xz *= 1.0 + 0.014 * sin(t * 2.1 + phase);
 	if (uv.y > 0.5) {
 		float side = v.x < 0.0 ? 0.0 : 3.14159;
-		float reach = clamp(1.0 - v.y * 1.6, 0.0, 1.0);
-		v.z += sin(t * 3.2 + side + phase) * 0.03 * reach * moving;
+		v.z += sin(x * 3.14159 * 8.0 + side) * 0.10 * clamp(1.0 - v.y * 1.6, 0.0, 1.0) * going;
 	}
 	if (uv.x > 0.4 && uv.x < 0.6) {
-		turn_y(v, n, vec2(0.0, -0.1), 0.5 * sin(t * 0.7 + phase) * smoothstep(0.2, 0.7, sin(t * 0.43 + phase * 2.0)));
+		float look = t * 0.55 + phase;
+		float a = mix(men_hash(floor(look) * 0.37 + id), men_hash(floor(look + 1.0) * 0.37 + id), smoothstep(0.80, 0.95, fract(look))) - 0.5;
+		turn_y(v, n, vec2(0.0, -0.1), a * 1.7 * still);
 	}
 	if (uv.x > 0.9) {
-		float flap = step(0.4, sin(t * 0.4 + phase));
-		v.y += (sin(t * 9.0 + phase) * 0.35 + 0.15) * max(0.0, abs(v.x) - 0.1) * flap;
+		// wings half open on the hop, and stretched now and then
+		float open = max(going, smoothstep(0.75, 0.95, sin(t * 0.31 + phase * 3.0)) * 0.8);
+		float out_ = max(0.0, abs(v.x) - 0.04);
+		v.y += (0.25 + 0.55 * sin(t * 15.0 + phase)) * out_ * 1.6 * open;
+		v.x += sign(v.x) * out_ * 1.5 * open;
 	}
+	// the body rocks with the hop, the back rises and falls (a seal goes like this), at rest it bows to the ground
+	v.y += going * 0.10 * sin(x * 3.14159 * 8.0 - v.z * 3.0) * clamp(abs(v.z) * 1.6, 0.0, 1.0);
+	float bow = smoothstep(0.35, 0.8, sin(t * 0.37 + phase * 5.0)) * still * (0.8 + 0.2 * sin(t * 6.0 + phase));
+	joint(v, n, vec3(0.0, 0.05, 0.0), -0.34 * bow * smoothstep(0.10, 0.45, v.y));
+	v.y += hop * 0.13;
+	float side_ = fract(id * 7.0) > 0.5 ? 1.0 : -1.0;
+	float turn = gone / 1.1 + phase;
+	turn_y(v, n, vec2(0.0), -turn * side_);
+	v.xz += 1.1 * vec2(cos(turn), side_ * sin(turn)) * -side_;
 }

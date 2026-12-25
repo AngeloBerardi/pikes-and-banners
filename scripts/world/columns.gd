@@ -126,6 +126,7 @@ func _mat(f: String) -> ShaderMaterial:
 	if not _mats.has(f):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/soldier.gdshader")
+		m.set_shader_parameter("steps", true)
 		m.set_shader_parameter("team0", DB.faction_color(f))
 		if f == "player":
 			m.set_shader_parameter("accent0", Aspetto.accent(ws.c.hero["look"]))
@@ -182,9 +183,13 @@ func _make(p: Dictionary, at: Vector2) -> Dictionary:
 	var pos := PackedVector2Array()
 	var face := PackedVector2Array()
 	var anim := PackedFloat32Array()
+	var foot := PackedFloat32Array()      # where each is in his stride (Gait)
+	var down := PackedFloat32Array()      # how far each has sat down
 	pos.resize(list.size())
 	face.resize(list.size())
 	anim.resize(list.size())
+	foot.resize(list.size())
+	down.resize(list.size())
 	rec["len"] = march[list.size() - 1].x + 1.0
 	if p["kind"] != "caravan" and p["kind"] != "villagers":
 		var fl := MeshInstance3D.new()
@@ -196,10 +201,13 @@ func _make(p: Dictionary, at: Vector2) -> Dictionary:
 	# they appear already in their places
 	for k in list.size():
 		pos[k] = at + Vector2(march[k].y, march[k].x)
+		foot[k] = fmod(k * 0.6180339 + 0.1, 1.0)
 		face[k] = Vector2(0, -1)
 	rec["pos"] = pos
 	rec["fwd"] = face
 	rec["mv"] = anim
+	rec["foot"] = foot
+	rec["down"] = down
 	return rec
 
 func _swarm(parent: Node3D, mesh: Mesh, count: int, mat: Material, casts: GeometryInstance3D.ShadowCastingSetting) -> MultiMeshInstance3D:
@@ -531,6 +539,8 @@ func _step(p: Dictionary, rec: Dictionary, at: Vector2, delta: float) -> void:
 	var pos: PackedVector2Array = rec["pos"]
 	var face: PackedVector2Array = rec["fwd"]
 	var anim: PackedFloat32Array = rec["mv"]
+	var foot: PackedFloat32Array = rec["foot"]
+	var down: PackedFloat32Array = rec["down"]
 	var march: PackedVector2Array = rec["march"]
 	var halt: PackedVector2Array = rec["halt"]
 	var seats: PackedVector2Array = rec["seats"]
@@ -542,6 +552,7 @@ func _step(p: Dictionary, rec: Dictionary, at: Vector2, delta: float) -> void:
 		var hi := -lo
 		var idx: Array = g["idx"]
 		var s := SCALE * (1.15 if kind == "hero" or kind == "captain" else 1.0)
+		var strides := Gait.of(Outfits.rides(kind) if kind != "cart" else "")
 		for q in idx.size():
 			var k: int = idx[q]
 			var want: Vector2
@@ -569,8 +580,8 @@ func _step(p: Dictionary, rec: Dictionary, at: Vector2, delta: float) -> void:
 				step = minf(gap, vmax * delta * (1.0 if gap < 0.8 else 1.7))
 				cur += (want - cur) / gap * step
 			var v := step / maxf(delta, 0.001)
-			var walk := 0.0 if v < 0.03 else (1.0 if v < 1.1 else 1.8)
-			anim[k] = lerpf(anim[k], walk, 1.0 - exp(-8.0 * delta))
+			anim[k] = move_toward(anim[k], Gait.pace(v / s, strides, anim[k]), 3.0 * delta)
+			foot[k] = fposmod(foot[k] + minf(Gait.stride(step / s, v / s, anim[k], strides), 0.2), 1.0)
 			var turn := look_to
 			if v > 0.12 and gap > 0.12:
 				turn = (cur - pos[k]).normalized()
@@ -586,9 +597,11 @@ func _step(p: Dictionary, rec: Dictionary, at: Vector2, delta: float) -> void:
 			buf[o] = zz * s; buf[o + 1] = 0.0; buf[o + 2] = zx * s; buf[o + 3] = cur.x
 			buf[o + 4] = 0.0; buf[o + 5] = s; buf[o + 6] = 0.0; buf[o + 7] = h
 			buf[o + 8] = -zx * s; buf[o + 9] = 0.0; buf[o + 10] = zz * s; buf[o + 11] = cur.y
-			buf[o + 16] = fmod(k * 0.6180339 + 0.1, 1.0); buf[o + 17] = anim[k]; buf[o + 18] = 0.0
+			buf[o + 16] = foot[k]; buf[o + 17] = anim[k]; buf[o + 18] = 0.0
 			# round the fire most of them sit down
-			buf[o + 19] = 16.0 if camp and k % 3 != 1 and not list[k][1] and list[k][0] != "cart" and gap < 0.12 and anim[k] < 0.06 else 0.0
+			var sits: bool = camp and k % 3 != 1 and not list[k][1] and list[k][0] != "cart" and gap < 0.12 and anim[k] < 0.06
+			down[k] = move_toward(down[k], 1.0 if sits else 0.0, delta * 1.3)
+			buf[o + 19] = 16.0 + down[k] * 0.95 if down[k] > 0.0 else 0.0
 			var p3 := Vector3(cur.x, h, cur.y)
 			lo = lo.min(p3)
 			hi = hi.max(p3)
@@ -613,6 +626,8 @@ func _step(p: Dictionary, rec: Dictionary, at: Vector2, delta: float) -> void:
 	rec["pos"] = pos
 	rec["fwd"] = face
 	rec["mv"] = anim
+	rec["foot"] = foot
+	rec["down"] = down
 	# the banner rides just behind the captain
 	if rec["banner"] != null:
 		var b: MeshInstance3D = rec["banner"]

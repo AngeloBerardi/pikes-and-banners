@@ -10,6 +10,10 @@ const SETS := ["horse", "deer", "elk", "reindeer", "gazelle", "goat", "sheep", "
 	"wolf", "bear", "boar", "lion", "tiger"]
 const SAME := {"panther": "tiger"}
 
+## the row of its movements in assets/models/beast_moves.res
+static func set_of(kind: String) -> int:
+	return SETS.find(SAME.get(kind, kind))
+
 static var _pack: ModelPack
 
 static func pack() -> ModelPack:
@@ -23,7 +27,7 @@ static func has(kind: String) -> bool:
 ## adds a beast to a model at the current level of detail
 static func put(st: Sculpt, kind: String, size := 1.0, paint := Callable()) -> void:
 	var p := pack().parts
-	st.beast = SETS.find(SAME.get(kind, kind))
+	st.beast = set_of(kind)
 	st.back = PackedVector2Array()
 	for q: Vector2 in p[kind + "/pivots"]:
 		st.back.append(q * size)

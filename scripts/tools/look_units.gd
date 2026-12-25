@@ -112,7 +112,7 @@ func _cast(mat: ShaderMaterial, list: String) -> void:
 	var on := 0.96
 	var states := [Color(0.1, 0, 0, 0), Color(0.3, 0, 0, 1 + on), Color(0.5, 1.0, 0, on), Color(0.7, 1.6, 0, 1), Color(0.2, 0, 0, 4 + on),
 		Color(0.4, 0, 0.32, on), Color(0.6, 0, 1.32, 1 + on), Color(0.8, 0, 2.60, on), Color(0.15, 0, 3.25, 1 + on), Color(0.35, 0, 4.30, on),
-		Color(0.55, 0, 0, 9), Color(0.75, 1.6, 0, 12), Color(0.95, -1, 0, 0), Color(0.25, -1, 1, 1), Color(0.45, 0, 0, 16)]
+		Color(0.55, 0, 0, 9.95), Color(0.75, 1.6, 0, 12.95), Color(0.95, -1, 0, 0), Color(0.25, -1, 1, 1), Color(0.45, 0, 0, 16.95)]
 	for k in kinds.size():
 		var kind: String = kinds[k]
 		var mounted := BattleView.MOUNTED.has(kind)
@@ -149,8 +149,8 @@ func _cast(mat: ShaderMaterial, list: String) -> void:
 ## (--only=round:sword,pike; four pictures each, four poses a picture; --resolution 1920x1600)
 const ROUND := [[Color(0.1, 0, 0, 0), Color(0.3, 0, 0, 0.96), Color(0.5, 1.0, 0, 0.96), Color(0.7, 1.6, 0, 0.96)],
 	[Color(0.4, 0, 0.22, 0.96), Color(0.4, 0, 0.45, 0.96), Color(0.6, 0, 1.22, 0.96), Color(0.6, 0, 1.45, 0.96)],
-	[Color(0.8, 0, 2.22, 0.96), Color(0.8, 0, 2.45, 0.96), Color(0.15, 0, 3.35, 0.96), Color(0.2, 0, 0, 4.96)],
-	[Color(0.55, 0, 0, 8), Color(0.75, 1.6, 0, 12), Color(0.35, 0, 4.45, 0.96), Color(0.45, 0, 0, 16)]]
+	[Color(0.8, 0, 2.22, 0.96), Color(0.8, 0, 2.45, 0.96), Color(0.15, 0, 3.35, 0.96), Color(0.2, 0, 0, 4.95)],
+	[Color(0.55, 0, 0, 8.95), Color(0.75, 1.6, 0, 12.95), Color(0.35, 0, 4.45, 0.96), Color(0.45, 0, 0, 16.95)]]
 func _round(mat: ShaderMaterial, list: String) -> void:
 	for c in get_children():
 		if c is WorldEnvironment:
@@ -223,7 +223,7 @@ func _strides(mat: ShaderMaterial, list: String) -> void:
 			var row := q / 8
 			var u := (q % 8) / 8.0
 			var c: Color = [Color(u / 5.0, 0.36, 0, 0), Color(u / 5.0, 1.0, 0, 0), Color(u / 5.0, 1.6, 0, 0), Color(0.5, 0, 0.06 + u * 0.8, 0), Color(0.5, 0, 4.06 + u * 0.9, 0),
-				Color(u * 0.3, 0, 0, 20.0 if q % 8 < 5 else 16.0), Color(0.5, -0.1 - u, 0, 0)][row]
+				Color(u * 0.3, 0, 0, 20.95 if q % 8 < 5 else 16.95), Color(0.5, -0.1 - u, 0, 0)][row]
 			var bs := Basis(Vector3.UP, PI * 0.5 + 0.22)
 			if row == 6:
 				bs = bs * Basis(Vector3.BACK, -smoothstep(0.0, 0.8, u) * PI * 0.5)
@@ -303,10 +303,10 @@ func _film_step(d: float) -> void:
 		c.g = 1.0 * smoothstep(8.4, 8.7, t) + 0.6 * smoothstep(9.9, 10.2, t)
 		if t > 11.6:
 			c.g = 0.0
-			c.a = side + 8.0
+			c.a = side + 8.95
 		if film_sides and t > 13.4:
 			# knocked down and up again, then he rests on the grass
-			c.a = side + (16.0 if t > 16.0 else 0.95)
+			c.a = side + (16.95 if t > 16.0 else 0.95)
 			c.b = 4.0 + clampf((t - 13.4) / 2.3, 0.002, 0.99) if t < 15.7 else 0.0
 		elif t > 11.2:
 			c.g *= 1.0 - (t - 11.2) / 0.4

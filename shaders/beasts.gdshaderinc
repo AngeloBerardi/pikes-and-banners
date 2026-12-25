@@ -72,13 +72,13 @@ void beast_skin(int st, Layer l0, Layer l1, Layer l2, vec2 rig, inout vec3 v, in
 }
 
 // what a mount is doing, from the numbers of its rider (INSTANCE_CUSTOM). Every gait keeps its own time, so
-// nothing leaps when one passes into the next
-void mount_layers(int st, vec4 c, float time, out Layer l0, out Layer l1, out Layer l2) {
-	float mv = max(c.g, 0.0);
+// nothing leaps when one passes into the next. `foot` >= 0: how far it is in its stride, by the ground it covers
+void mount_layers(int st, vec4 c, float time, float foot, out Layer l0, out Layer l1, out Layer l2) {
 	float dead = clamp(-c.g, 0.0, 1.0);
 	float id = c.r;
 	float act = floor(c.b + 0.001);
 	float p = c.b - act;
+	float mv = c.g < 0.0 ? p * 1.7 : c.g;
 	float loco = smoothstep(0.0, 0.36, mv);
 	int s0 = 0;
 	int s1 = 3;
@@ -90,16 +90,23 @@ void mount_layers(int st, vec4 c, float time, out Layer l0, out Layer l1, out La
 	float own = 0.94 + 0.12 * men_hash(id + 2.0);
 	l0.u = time * (s0 == 0 ? own : 1.0) / abs(l0.card.w) + id * 5.0;
 	l1.u = time / abs(l1.card.w) + id * 5.0;
+	if (foot >= 0.0) {
+		if (s0 != 0) { l0.u = foot; }
+		l1.u = foot;
+	}
 	// in his place he looks about now and then; as his rider strikes a warhorse rears
 	float turn = time * 0.043 * own + id * 3.0;
-	l2 = beast_layer(st, 1, time * own / 5.3 + id, smoothstep(0.55, 0.62, fract(turn)) * (1.0 - smoothstep(0.92, 0.99, fract(turn))) * (1.0 - loco));
-	float state = floor(c.a / 4.0 + 0.001);
+	float code = floor(c.a + 0.001);
+	float state = floor(code / 4.0 + 0.001);
+	float ready = clamp((c.a - code) * 1.06, 0.0, 1.0);
+	float calm = state < 0.5 ? 1.0 - ready : (state == 2.0 || state > 3.5 ? 1.0 : 0.0);
+	l2 = beast_layer(st, 1, time * own / 5.3 + id, calm * smoothstep(0.55, 0.62, fract(turn)) * (1.0 - smoothstep(0.92, 0.99, fract(turn))) * (1.0 - loco));
 	if (state > 3.5) {
 		// a mount left to itself: 4 lies down, 5 grazes
-		l2 = beast_layer(st, state > 4.5 ? 2 : 11, time * own / 5.3 + id * 3.0, 1.0 - loco);
+		l2 = beast_layer(st, state > 4.5 ? 2 : 11, time * own / 5.3 + id * 3.0, (1.0 - loco) * ready);
 	}
 	if (dead > 0.0) {
-		l2 = beast_layer(st, act > 0.5 && act < 1.5 ? 10 : 9, dead, smoothstep(0.0, 0.12, dead));
+		l2 = beast_layer(st, act > 0.5 && act < 1.5 ? 10 : 9, dead, smoothstep(0.0, 0.16, dead));
 	} else if (p > 0.0001) {
 		float fade = smoothstep(0.0, 0.10, p) * (1.0 - smoothstep(0.86, 1.0, p));
 		if (act > 2.5) {

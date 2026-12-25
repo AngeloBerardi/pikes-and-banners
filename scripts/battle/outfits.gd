@@ -73,6 +73,12 @@ static func set_of(kind: String) -> int:
 	var o := spec(kind)
 	return Men.SETS[o.get("set", SET_OF.get(o.get("arms", ""), "plain"))]
 
+## what he rides ("": he goes on foot)
+static func rides(kind: String) -> String:
+	if kind == "hero":
+		return "horse"
+	return str(spec(kind).get("mount", ""))
+
 ## who lets fly from afar: his strokes are "loose and load", his readiness is a drawn bow
 static func shoots(kind: String) -> bool:
 	return set_of(kind) in [5, 6, 7, 8, 12, 13]

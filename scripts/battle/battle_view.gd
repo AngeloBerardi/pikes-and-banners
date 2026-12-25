@@ -49,7 +49,18 @@ var birds: Array = []
 var world_env: WorldEnvironment
 var _mark := 0
 var gait := PackedFloat32Array()    # per man: how fast his legs go now (0 still, 1 walk, 1.6 run), eased
-var guard := PackedFloat32Array()   # per man: 0 at ease .. 1 weapons down, eased one after the other
+var guard := PackedFloat32Array()   # per man: 0 at ease .. 1 weapons down, or how far he is into `mood`, eased one after the other
+var mood := PackedByteArray()       # per man: 0 nothing, 1 braced, 2 cheering, 3 running for his life
+var foot := PackedFloat32Array()    # per man: where he is in his stride (0..1), by the ground he covers (Gait)
+var haste := PackedFloat32Array()   # per man: how fast he goes (metres a second), evened out
+var look_x := PackedFloat32Array()  # per man: where he looks, turned to and not jumped to
+var look_y := PackedFloat32Array()
+var was_x := PackedFloat32Array()   # per man: where he was drawn last
+var was_y := PackedFloat32Array()
+var act := PackedInt32Array()       # per man: the deed he is at (-1 none, 0-2 blows, 3 struck, 4 bowled over)
+var act_u := PackedFloat32Array()   # per man: how far he is in it (0..1)
+var fell := PackedFloat32Array()    # per man: how far he is in his fall (0..1)
+var _clock := -1.0                  # the time of the battle at the last picture
 var lying := PackedByteArray()     # per man: 0 on his feet or falling, 2 he has struck the ground, 1 he lies still
 var downs := {}                    # reg id -> seconds since its standard fell
 
@@ -63,6 +74,7 @@ func build(p_sim: BattleSim) -> void:
 	Settings.crumb("vista: terreno")
 	soldier_mat = ShaderMaterial.new()
 	soldier_mat.shader = load("res://shaders/soldier.gdshader")
+	soldier_mat.set_shader_parameter("steps", true)
 	var c0 := DB.faction_color(sim.factions[0])
 	soldier_mat.set_shader_parameter("team0", c0)
 	if not hero_look.is_empty():
@@ -75,12 +87,24 @@ func build(p_sim: BattleSim) -> void:
 		var ink := ShaderMaterial.new()
 		ink.shader = load("res://shaders/soldier_ink.gdshader")
 		ink.set_shader_parameter("width", 0.022)
+		ink.set_shader_parameter("steps", true)
 		soldier_mat.next_pass = ink
 	slot_of.resize(sim.n)
 	group_of.resize(sim.n)
 	phase.resize(sim.n)
 	gait.resize(sim.n)
 	guard.resize(sim.n)
+	mood.resize(sim.n)
+	foot.resize(sim.n)
+	haste.resize(sim.n)
+	look_x.resize(sim.n)
+	look_y.resize(sim.n)
+	was_x.resize(sim.n)
+	was_y.resize(sim.n)
+	act.resize(sim.n)
+	act.fill(-1)
+	act_u.resize(sim.n)
+	fell.resize(sim.n)
 	lying.resize(sim.n)
 	var found := {}
 	for i in sim.n:
@@ -97,6 +121,11 @@ func build(p_sim: BattleSim) -> void:
 		slot_of[i] = groups[g]["count"]
 		groups[g]["count"] += 1
 		phase[i] = fmod(i * 0.6180339, 1.0)
+		foot[i] = phase[i]
+		look_x[i] = sim.sfx[i]
+		look_y[i] = sim.sfy[i]
+		was_x[i] = sim.sx[i]
+		was_y[i] = sim.sy[i]
 	for g: Dictionary in groups:
 		for lod in 3:
 			_model(g["kind"], lod)
@@ -1126,11 +1155,22 @@ func update(alpha: float) -> void:
 	var running: Array = sim.regs.map(func(r): return r.mstate == Regiment.M.ROUTING)
 	if styles.size() != groups.size():
 		styles.clear()
+		strides.clear()
 		for G: Dictionary in groups:
 			styles.append(1 if Outfits.shoots(G["kind"]) else 0)
+			strides.append(Gait.of(Outfits.rides(G["kind"])))
 	# who has the enemy near lowers his weapon; the others stand at ease, pikes to the sky
 	var alert: Array = sim.regs.map(func(r: Regiment) -> bool: return _alert(r))
 	var dt := minf(get_process_delta_time(), 0.1)
+	# what men do goes by the clock of the battle: slow in the great moments, still when it is paused
+	var clock := (sim.tick + alpha) * BattleSim.DT
+	var flow := clampf(clock - _clock, 0.0, 0.5) if _clock >= 0.0 else 0.0
+	_clock = clock
+	if sim.phase != "battle":
+		flow = dt
+	var turn := 1.0 - exp(-maxf(flow, dt) * 11.0)
+	var settle := 1.0 - exp(-flow * 7.0)
+	var hurry := flow * 7.0
 	for i in sim.n:
 		var g := group_of[i]
 		var b: PackedFloat32Array = gbuf[g]
@@ -1159,13 +1199,23 @@ func update(alpha: float) -> void:
 		var at := Vector3(x, h, y)
 		lows[g] = lows[g].min(at)
 		highs[g] = highs[g].max(at)
+		# he turns to where he must look, he does not find himself turned
 		var fx := sim.sfx[i]
 		var fy := sim.sfy[i]
+		if look_x[i] * fx + look_y[i] * fy < -0.3:
+			# the other way round: by the shoulder that is nearer
+			var hand := 1.0 if look_x[i] * fy - look_y[i] * fx >= 0.0 else -1.0
+			fx = -look_y[i] * hand
+			fy = look_x[i] * hand
+		fx = lerpf(look_x[i], fx, turn)
+		fy = lerpf(look_y[i], fy, turn)
 		var fl := sqrt(fx * fx + fy * fy)
 		if fl < 0.001:
 			fx = 0.0; fy = -1.0
 		else:
 			fx /= fl; fy /= fl
+		look_x[i] = fx
+		look_y[i] = fy
 		# basis: z = -forward, x = right
 		var zx := -fx
 		var zz := -fy
@@ -1173,51 +1223,111 @@ func update(alpha: float) -> void:
 		var xz := -zx
 		var r: Regiment = sim.regs[sim.sreg[i]]
 		var team := float(r.side) + (2.0 if selected.has(r.id) else 0.0)
+		var s_of: PackedFloat32Array = strides[g]
 		if st == 1:
-			b[o + 16] = phase[i]; b[o + 18] = 0.0; b[o + 19] = team
-			_fall(b, o, i, h, x, y, Basis(Vector3(xx, 0, xz), Vector3.UP, Vector3(zx, 0, zz)), horse[g] == 1, alpha)
-			continue
-		# the deed: which one (0-2) + how far it has gone. Who shoots draws before the volley, then
+			# what he was at is over in a moment, then down he goes
+			if act[i] == 4 and horse[g] == 0:
+				# bowled over, and he will not get up again
+				act_u[i] = move_toward(act_u[i], 0.42, flow * 1.6)
+				fell[i] = minf(1.0, fell[i] + flow * 1.2)
+				b[o + 17] = -clampf(fell[i], 0.02, 1.0)
+				b[o + 18] = 3.0 + act_u[i]
+				if fell[i] >= 1.0 and absf(act_u[i] - 0.42) < 0.01:
+					lying[i] = 1
+				continue
+			if act[i] < 0 or _rush(i, hurry):
+				b[o + 16] = foot[i]; b[o + 19] = float(r.side) + (0.0 if mood[i] > 0 else guard[i] * 0.95)
+				_fall(b, o, i, h, x, y, Basis(Vector3(xx, 0, xz), Vector3.UP, Vector3(zx, 0, zz)), horse[g] == 1, flow)
+				continue
+		# how he goes: by the ground he has covered, not by the order he was given
+		var ground := Vector2(x - was_x[i], y - was_y[i]).length()
+		was_x[i] = x
+		was_y[i] = y
+		var routs: bool = running[r.id]
+		if sim.phase == "battle" and px.size() == sim.n and st == 0:
+			haste[i] = lerpf(haste[i], Vector2(sim.sx[i] - px[i], sim.sy[i] - py[i]).length() / BattleSim.DT if sim.smov[i] == 1 else 0.0, settle)
+		elif st == 0:
+			haste[i] = 0.0
+		var speed := haste[i] / S
+		var mv := Gait.pace(speed, s_of, gait[i])
+		if routs and mv > 0.9:
+			mv = 1.6
+		gait[i] = move_toward(gait[i], mv, flow * (3.4 if mv > gait[i] else 3.0) * (0.6 if horse[g] == 1 else 1.0))
+		if ground < 1.5 and ground > 0.0:
+			# who gives ground with his face to the enemy walks backward
+			var back := (sim.sx[i] - px[i]) * fx + (sim.sy[i] - py[i]) * fy < -0.35 * haste[i] * BattleSim.DT if px.size() == sim.n else false
+			var part := Gait.stride(ground / S, speed, gait[i], s_of, guard[i] if mood[i] == 3 else 0.0)
+			foot[i] = fposmod(foot[i] + (-part if back else part), 1.0)
+		# the deed: which one (0-2) + how far it has flow. Who shoots draws before the volley, then
 		# lets fly and loads; in the melee he kicks and shoves like anybody
-		var deed := 0.0
+		var want := -1
+		var want_u := 0.0
 		var since := sim.tick - sim.satk[i] + alpha
 		var shot := styles[g] == 1 and r.fight_t > 0 and since < 26.0 and not _in_melee(i)
 		var u := since / (24.0 if shot else 12.0)
-		if u >= 0.0 and u < 1.0:
-			if shot:
-				deed = maxf(0.002, minf(u, 0.99))
-			else:
-				var pick := (int(phase[i] * 97.0) + sim.satk[i]) % 5
-				deed = (1.0 if styles[g] == 1 else [0.0, 1.0, 0.0, 1.0, 2.0][pick]) + clampf(u, 0.002, 0.99)
+		if st == 0:
+			if u >= 0.0 and u < 1.0:
+				want_u = u
+				want = 0
+				if not shot:
+					var pick := (int(phase[i] * 97.0) + sim.satk[i]) % 5
+					want = 1 if styles[g] == 1 else [0, 1, 0, 1, 2][pick]
+			elif styles[g] == 1 and r.reload > 0 and r.reload <= 11 and since < 90.0 and sim.smov[i] == 0 and r.ammo > 0 and sim.phase == "battle":
+				want = 2
+				want_u = clampf((11.0 - r.reload + alpha + phase[i] * 2.0 - 1.0) / 11.0, 0.002, 0.99)
+			# struck a moment ago: he reels; under a horse he goes down and gets up again
+			var hit := sim.tick - sim.shit[i] + alpha
+			if hit >= 0.0 and hit < REEL:
+				var force := Vector2(sim.shx[i], sim.shy[i]).length()
+				if force > 1.15 and horse[g] == 0:
+					want = 4
+					want_u = hit / REEL
+				elif want < 0 and force >= 0.05 and hit < 5.5:
+					want = 3
+					want_u = hit / 5.5
+		_do(i, want, want_u, flow, hurry, styles[g] == 1)
+		var deed := 0.0
+		if act[i] >= 0:
+			var at_u := clampf(act_u[i], 0.002, 0.99)
+			deed = act[i] + at_u
+			if act[i] < 3 and not (styles[g] == 1 and act[i] != 1):
 				# he steps into the blow with his whole weight, and back
-				var into := 0.40 * smoothstep(0.14, 0.30, u) * (1.0 - smoothstep(0.5, 1.0, u)) - 0.12 * smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.16, 0.28, u))
+				var into := 0.40 * smoothstep(0.14, 0.30, at_u) * (1.0 - smoothstep(0.5, 1.0, at_u)) - 0.12 * smoothstep(0.0, 0.14, at_u) * (1.0 - smoothstep(0.16, 0.28, at_u))
 				x += fx * into
 				y += fy * into
-		elif styles[g] == 1 and r.reload > 0 and r.reload <= 11 and since < 90.0 and sim.smov[i] == 0 and r.ammo > 0 and sim.phase == "battle":
-			deed = 2.0 + clampf((11.0 - r.reload + alpha + phase[i] * 2.0 - 1.0) / 11.0, 0.002, 0.99)
 		b[o] = xx * S; b[o + 1] = 0.0; b[o + 2] = zx * S; b[o + 3] = x
 		b[o + 4] = 0.0; b[o + 5] = S; b[o + 6] = 0.0; b[o + 7] = h
 		b[o + 8] = xz * S; b[o + 9] = 0.0; b[o + 10] = zz * S; b[o + 11] = y
-		# struck a moment ago: he reels; under a horse he goes down and gets up again
-		var hit := sim.tick - sim.shit[i] + alpha
-		_deed = -1.0
-		if hit >= 0.0 and hit < REEL and _reel(b, o, i, hit, h, x, y, Basis(Vector3(xx, 0, xz), Vector3.UP, Vector3(zx, 0, zz)), horse[g] == 1):
-			deed = 0.0
-		if _deed >= 0.0 and deed < 0.001:
-			deed = _deed
+		_reel(b, o, i, sim.tick - sim.shit[i] + alpha, h, x, y, Basis(Vector3(xx, 0, xz), Vector3.UP, Vector3(zx, 0, zz)))
+		# he cheers, sets his feet, runs for his life: from how he stood to that, and back, never at once
+		var aim := 0
 		if cheer_side == r.side:
-			team += 8.0
+			aim = 2
+		elif routs:
+			aim = 3 if gait[i] >= 1.45 or mood[i] == 3 else 0
 		elif bracing[r.id] and alert[r.id]:
-			team += 4.0
-		elif running[r.id]:
-			team += 12.0
-		var mv := 1.0 if sim.smov[i] == 1 else 0.0
-		if mv > 0.0 and (r.run or running[r.id]):
-			mv = 1.6
-		gait[i] = move_toward(gait[i], mv, dt * (4.0 if mv > gait[i] else 3.0))
+			aim = 1
+		var ready := 1.0 if alert[r.id] else 0.0
+		var pace := 1.1 + 1.3 * phase[i]
+		if mood[i] != aim:
+			pace = 2.6
+			if mood[i] != 0:
+				ready = 0.0
+				if guard[i] <= 0.0:
+					# back from it he stands as it began
+					guard[i] = 0.0 if mood[i] == 2 else 1.0
+					mood[i] = 0
+			else:
+				ready = 0.0 if aim == 2 else 1.0
+				if guard[i] == ready:
+					mood[i] = aim
+					guard[i] = 0.0
+		elif aim != 0:
+			ready = 1.0
+			pace = 2.6
 		# the order runs along the line: each man a little after his neighbour
-		guard[i] = move_toward(guard[i], 1.0 if alert[r.id] else 0.0, dt * (1.1 + 1.3 * phase[i]))
-		b[o + 16] = phase[i]; b[o + 17] = gait[i]; b[o + 18] = deed; b[o + 19] = team + guard[i] * 0.95
+		guard[i] = move_toward(guard[i], ready, dt * pace)
+		b[o + 16] = foot[i]; b[o + 17] = gait[i]; b[o + 18] = deed; b[o + 19] = team + 4.0 * mood[i] + guard[i] * 0.95
 	for g in groups.size():
 		var G: Dictionary = groups[g]
 		var mi: MultiMeshInstance3D = G["mi"]
@@ -1295,6 +1405,7 @@ func update(alpha: float) -> void:
 	_puffs()
 
 var styles := PackedInt32Array()     # per group: 1 = they shoot
+var strides: Array = []              # per group: how long their strides are (Gait.of)
 
 ## the enemy is near, or the fight has begun: weapons down
 func _alert(r: Regiment) -> bool:
@@ -1313,7 +1424,7 @@ func _in_melee(i: int) -> bool:
 ## a man falls the way the blow sends him: struck from the front he goes down on his back, from behind on
 ## his face, on his knees when the blow is light; a horse at the gallop or a stone throws him through the
 ## air. A horse goes down on its flank, and at the gallop it ploughs on.
-func _fall(b: PackedFloat32Array, o: int, i: int, h: float, x: float, y: float, stand: Basis, horse: bool, alpha: float) -> void:
+func _fall(b: PackedFloat32Array, o: int, i: int, h: float, x: float, y: float, stand: Basis, horse: bool, gone: float) -> void:
 	var q := fmod(phase[i] * 7.31, 1.0)
 	var push := Vector2(stand.z.x, stand.z.z) * 0.3
 	if sim.sdie[i] >= 0 and sim.sdie[i] - sim.shit[i] <= 1:
@@ -1326,10 +1437,9 @@ func _fall(b: PackedFloat32Array, o: int, i: int, h: float, x: float, y: float, 
 		force = maxf(force, 2.2)
 	elif force < 0.7:
 		away = away.rotated((q - 0.5) * 2.4)
-	var secs := (0.95 if horse else (1.15 if force > 0.9 else 1.5)) + force * (0.12 if horse else 0.08)
-	var u := 1.0
-	if sim.sdie[i] >= 0:
-		u = clampf((sim.tick - sim.sdie[i] + alpha) * 0.1 / secs, 0.0, 1.0)
+	var secs := (1.15 if horse else (1.15 if force > 0.9 else 1.5)) + force * (0.12 if horse else 0.08)
+	fell[i] = minf(1.0, fell[i] + gone / secs)
+	var u := fell[i]
 	var fly := force * (0.75 if horse else 0.62) * (1.0 - pow(1.0 - clampf(u * 1.5, 0.0, 1.0), 2.0))
 	var nx := x + away.x * fly
 	var ny := y + away.y * fly
@@ -1346,7 +1456,7 @@ func _fall(b: PackedFloat32Array, o: int, i: int, h: float, x: float, y: float, 
 		var roll := -1.0 if q < 0.5 else 1.0
 		bs = stand * Basis(Vector3.RIGHT, -0.42 * sin(PI * u) * clampf(force * 0.5, 0.0, 1.0)) * Basis(Vector3.BACK, roll * e * PI * 0.5)
 		up = sin(PI * clampf(u * 1.15, 0.0, 1.0)) * clampf(force - 0.6, 0.0, 2.6) * 0.22 + 0.32 * e
-		how = float(int(q * 3.0))
+		how = 0.0 if roll < 0.0 else 1.0
 	else:
 		# which way he looks as he goes down: his back or his face toward where he is sent
 		var behind := Vector2(stand.z.x, stand.z.z)
@@ -1361,7 +1471,7 @@ func _fall(b: PackedFloat32Array, o: int, i: int, h: float, x: float, y: float, 
 	b[o + 4] = bs.x.y; b[o + 5] = bs.y.y; b[o + 6] = bs.z.y; b[o + 7] = ground_h + up
 	b[o + 8] = bs.x.z; b[o + 9] = bs.y.z; b[o + 10] = bs.z.z; b[o + 11] = ny
 	b[o + 17] = -clampf(u, 0.02, 1.0)
-	b[o + 18] = how
+	b[o + 18] = how + clampf(gait[i] / 1.7, 0.0, 0.98)
 	if u > (0.8 if horse else 0.62) and lying[i] == 0:
 		lying[i] = 2
 		if Settings.dust() and sim.phase == "battle":
@@ -1373,36 +1483,79 @@ func _fall(b: PackedFloat32Array, o: int, i: int, h: float, x: float, y: float, 
 
 const REEL := 18.0          # ticks a blow is seen on the man who took it
 
-var _deed := -1.0           # what the man just struck does instead of his own deed (-1: nothing)
+## The deed of a man, one at a time and each to its end. What is asked of him while he is at something else waits
+## until he is out of it, which he hurries; then he catches up.
+func _do(i: int, want: int, u: float, gone: float, hurry: float, shoots: bool) -> void:
+	var now := act[i]
+	if now >= 0 and now != want and want != 4 and want >= 0 and now < 3 and want == 3:
+		want = now       # in the middle of his own blow he only shakes under the one he takes
+		u = 1.0 if act_u[i] >= 1.0 else act_u[i] + gone * 0.84
+	if now < 0 or (now == want and u >= act_u[i] - 0.04):
+		if want < 0:
+			return
+		if now < 0:
+			# a volley starts from a drawn bow
+			act[i] = 2 if shoots and want == 0 else want
+			act_u[i] = 0.0
+			if act[i] != want:
+				return
+		act_u[i] = maxf(act_u[i], minf(u, act_u[i] + gone * (1.2 if act_u[i] < 0.08 else (1.3 if shoots else 3.2)) + 0.002))
+		if act_u[i] >= 0.995:
+			act[i] = -1
+		return
+	if shoots and now == 2:
+		if want == 0:
+			act_u[i] += hurry * (0.11 if act_u[i] < 0.12 else 0.34) + 0.001
+			if act_u[i] >= 0.985:
+				act[i] = 0
+				act_u[i] = 0.0
+		else:
+			# the volley does not come: he lets the string down
+			act_u[i] -= hurry * (0.11 if act_u[i] < 0.14 else 0.28)
+			if act_u[i] <= 0.0:
+				act[i] = -1
+		return
+	_rush(i, hurry if want >= 0 else maxf(gone * 1.2, 0.0))
 
-## a man still on his feet takes a blow: a jolt, or he is bowled over and picks himself up.
-## Writes his place in the buffer and `_deed`; true while he is down (he cannot be seen striking then).
-func _reel(b: PackedFloat32Array, o: int, i: int, hit: float, h: float, x: float, y: float, stand: Basis, horse: bool) -> bool:
-	var force := Vector2(sim.shx[i], sim.shy[i]).length()
+## out of what he is doing by the shorter way; true when he is
+func _rush(i: int, by: float) -> bool:
+	if act[i] < 0:
+		return true
+	# not so fast at the two ends, where it melts into how he stands
+	if act_u[i] < 0.09 or act_u[i] > 0.88:
+		by = minf(by, by * 0.2 + 0.002)
+	if act_u[i] < 0.22 and act[i] != 0:
+		act_u[i] -= by
+	else:
+		act_u[i] += by
+	if act_u[i] <= 0.0 or act_u[i] >= 0.995:
+		act[i] = -1
+		return true
+	return false
+
+## a man still on his feet takes a blow: a jolt, or he is bowled over and picks himself up. Moves him in the buffer.
+func _reel(b: PackedFloat32Array, o: int, i: int, hit: float, h: float, x: float, y: float, stand: Basis) -> void:
+	var push := Vector2(sim.shx[i], sim.shy[i])
+	var force := push.length()
 	if force < 0.05:
-		return false
-	var away := Vector2(sim.shx[i], sim.shy[i]) / force
+		return
+	var away := push / force
 	var shove := 0.0
-	var down := false
 	var bs := stand * S
-	if force > 1.15 and not horse:
-		var v := hit / REEL
+	if act[i] == 4:
+		var v := act_u[i]
 		var k := smoothstep(0.0, 0.17, v) * (1.0 - smoothstep(0.5, 1.0, v))
 		shove = minf(force, 2.6) * 0.32 * k
 		h += sin(PI * clampf(v / 0.2, 0.0, 1.0)) * 0.20
 		var behind := Vector2(stand.z.x, stand.z.z)
 		bs = Basis(Vector3.UP, -behind.angle_to(away) * k) * bs
-		down = v < 0.92
-		_deed = 4.0 + clampf(v, 0.002, 0.99)
-	elif hit < 5.5:
+	elif hit >= 0.0 and hit < 5.5 and force <= 1.15:
 		shove = minf(0.4, force * 0.4) * sin(PI * sqrt(hit / 5.5))
-		_deed = 3.0 + clampf(hit / 5.5, 0.002, 0.99)
 	else:
-		return false
+		return
 	b[o] = bs.x.x; b[o + 1] = bs.y.x; b[o + 2] = bs.z.x; b[o + 3] = x + away.x * shove
 	b[o + 4] = bs.x.y; b[o + 5] = bs.y.y; b[o + 6] = bs.z.y; b[o + 7] = h
 	b[o + 8] = bs.x.z; b[o + 9] = bs.y.z; b[o + 10] = bs.z.z; b[o + 11] = y + away.y * shove
-	return down
 
 ## the shock of a charge, seen: turf and dust all along the front that strikes, and the ground shakes
 func shock(r: Regiment, t: Regiment, hard: bool) -> void:

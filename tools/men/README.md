@@ -44,6 +44,7 @@ esiste già) ogni modo di essere armato resta da parte: `make_men.py moves /tmp/
 | `layers.py` | gli strati: per ogni punto di ogni parte, quali altre parti lo coprono (`RANK`, `COVERS`). In gioco `Men.tuck` toglie quello che resta sotto. **Una parte nuova va aggiunta qui** |
 | `envelope.py`, `envelope.npz` | la sagoma misurata dei soldati veri, per ogni modo di essere armati: tronco, braccia, gambe, gonna, mantello, fodero, arma, scudo; e il cavallo (di cui `clear.py` usa solo la faccia esterna) |
 | `clear.py` | tiene ogni cosa fuori dalle altre in ogni fotogramma: braccia, arma e scudo fuori dal corpo, dalle vesti, dal cavallo e dal terreno; le mani sull'asta; gonna, mantello e fodero sulle gambe; chi cade o siede poggia davvero a terra (`laid`), con l'arma accanto (`sprawl`, `beside` in `moves.py`) |
+| `anatomy.py` | che cosa può fare un corpo: il gomito a cerniera, l'avambraccio che gira la mano, il polso, la spalla. `clear.py` lo usa per ogni braccio (`posture`: dove va il gomito e come sta il pugno, lungo tutto il movimento) |
 | `check/` | la misura: `export_figures.gd` veste tutti i soldati ai tre livelli, `solid.py` guarda **ogni fotogramma di ogni movimento** e dice quale oggetto passa dentro quale altro, dove si vede; `clash.py` (con `clash.c`) disegna una posa da quattro lati e conta i centimetri, cuciture comprese |
 
 ## Controllare
@@ -51,6 +52,7 @@ esiste già) ogni modo di essere armato resta da parte: `make_men.py moves /tmp/
 godot --headless --path . --script res://tools/men/check/export_figures.gd -- /tmp/figures
 python3 tools/men/check/solid.py /tmp/figures --step 2 --top 60               # oggetto contro oggetto, tutti i movimenti (cinque minuti)
 python3 tools/men/check/solid.py /tmp/figures --level 0 --sets lancer         # solo i lancieri, con le figure viste da vicino
+MEN_CACHE=/tmp/mc python3 tools/men/check/joints.py [sword,pike] [--slot=run]    # articolazioni oltre i loro limiti, per modo e movimento
 python3 tools/men/check/clash.py /tmp/figures --frames 2                      # tutti, da vicino
 python3 tools/men/check/clash.py /tmp/figures --kinds sword --top 20          # uno solo, le coppie peggiori
 python3 tools/men/check/clash.py /tmp/figures --show /tmp/a.png sword actA 6  # vedere un fotogramma

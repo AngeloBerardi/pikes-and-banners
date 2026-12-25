@@ -53,6 +53,8 @@ func _ready() -> void:
 			add_child(fh)
 		if a == "--fingers":
 			add_child(load("res://scripts/tools/fingers.gd").new())
+		if a == "--pops":
+			add_child(load("res://scripts/tools/pops.gd").new())
 		if a == "--playtest" or a.begins_with("--playtest="):
 			add_child(load("res://scripts/tools/playtest.gd").new())
 		if a.begins_with("--soak="):

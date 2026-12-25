@@ -2,8 +2,11 @@
 // INSTANCE_CUSTOM: r = phase (one per man, who he is), g = moving (0 still, 1 a walk or a trot, 1.6 a run
 // or a gallop, down to -1 as he falls dead), b = the deed + how far it has gone (0..1): 0-2 blows (for who
 // shoots 0 = loose and load, 1 = a blow, 2 = draw), 3 struck, 4 knocked down and up again; for the dead,
-// which of the three deaths; a = team (0/1) + 2 if selected + 4 * state (1 bracing, 2 cheering, 3 running for
-// his life, 4 sitting) + a fraction: 0 at ease .. 0.95 weapons down.
+// which of the three deaths + how fast he was going / 1.7 (or 3 + how far he was in getting up again);
+// a = team (0/1) + 2 if selected + 4 * state (1 bracing, 2 cheering, 3 running for his life, 4 sitting)
+// + a fraction 0..0.95: with no state from ease to weapons down, else how far he is into it: bracing begins
+// from weapons down, cheering and sitting from ease, the flight from the run.
+// `steps` (battles): INSTANCE_CUSTOM.r is where he is in his stride instead, and who he is comes from his place.
 // People have bones: UV.x above 1.5, see men.gdshaderinc (a rider's UV.x also says which mount carries him:
 // 16 * (1 + its set) more). UV.x below -0.5 = a beast with its own bones, see beasts.gdshaderinc. UV.y between 0
 // and 0.5 = cloth that flutters. Without bones, UV.y = 1 swings the legs of the small animals.
@@ -44,7 +47,9 @@ void drape(inout vec3 v, vec3 n, float k, float mv, float time, float id, float 
 	v.y += k * 0.05 * min(mv, 1.6) * alive;
 }
 
-void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float time) {
+// `foot` >= 0: how far he is in his stride, told by the ground he covers, so that the foot on the ground stays
+// where it is put; below 0 his legs go by the clock
+void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float time, float foot) {
 	float dead = clamp(-c.g, 0.0, 1.0);
 	float alive = 1.0 - dead;
 	float mv = max(c.g, 0.0);
@@ -61,11 +66,11 @@ void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float t
 		Layer l0;
 		Layer l1;
 		Layer l2;
-		vec2 beat = vec2(-1.0);
+		vec2 beat = vec2(foot);
 		if (mount >= 0) {
 			// he keeps time with his mount
-			mount_layers(mount, c, time, l0, l1, l2);
-			beat = vec2(time / abs(texelFetch(beasts_tex, ivec2(mv < 0.5 ? 3 : 4, mount), 0).w), time / abs(texelFetch(beasts_tex, ivec2(5, mount), 0).w)) + id * 5.0;
+			mount_layers(mount, c, time, foot, l0, l1, l2);
+			if (foot < 0.0) { beat = vec2(time / abs(texelFetch(beasts_tex, ivec2(mv < 0.5 ? 3 : 4, mount), 0).w), time / abs(texelFetch(beasts_tex, ivec2(5, mount), 0).w)) + id * 5.0; }
 		}
 		men_anim(v, n, uv, rig, c, time, beat);
 		if (flap > 0.0) {
@@ -82,7 +87,7 @@ void soldier_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float t
 		Layer l0;
 		Layer l1;
 		Layer l2;
-		mount_layers(st, c, time, l0, l1, l2);
+		mount_layers(st, c, time, foot, l0, l1, l2);
 		if (uv.y > 0.01 && uv.y < 0.49) {
 			drape(v, normalize(vec3(v.x, 0.0, v.z * 0.3 + 0.0001)), uv.y * 2.0, mv, time, id, alive);
 		}
