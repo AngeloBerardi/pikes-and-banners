@@ -24,7 +24,7 @@ const ID := 0.13043716479167855      # who he is for the shaders: one whose hors
 const LANE := PI - 0.85 - 0.25       # the way the horse comes, stands and goes (its heading)
 const GUARD := 0.95
 const REST := Color(ID, 0, 0, 0)
-const CHEER := Color(ID, 0, 0, 8)
+const CHEER := Color(ID, 0, 0, 8.95)
 const FIRE := Vector3(1.0, 0, 0.74)
 
 var look := {}

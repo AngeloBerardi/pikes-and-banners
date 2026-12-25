@@ -302,7 +302,7 @@ class Sets(Maker):
         AX=np.array([-.13,.035,-1.]); at=lambda p,dy=0.,dz=0.:s.chest(p,.29,-.19+dy,.07+dz)
         o['ready']=s.give(gd,2.6,True,carry,lambda D,p:hold(D,p,at(p,.010*s.beat(len(D))[0]),AX))
         o['ease']=s.give(s.clip('idle-subtle').loop(F=F),3.2,True,carry,lambda D,p:s.reach(D,p,'r',np.array([.33,1.18,-.22])+[p[0,0,0],0,p[0,0,2]],[.01,1,-.01],pole=[.8,-.6,.4],hold=2))
-        o['walk']=s.give(s.walk(),.88,True,carry,lambda D,p:hold(D,p,s.chest(p,.15,-.02,-.22),[-.05,1,.09],far=-.36,pr=(.9,-.5,.2),pl=(-.8,-.6,-.1)))
+        o['walk']=s.give(s.walk(),.88,True,carry,lambda D,p:hold(D,p,s.chest(p,.12,-.04,-.29),[-.05,1,.07],far=-.32,pr=(.9,-.6,.2),pl=(-.9,-.5,.2)))
         o['run']=s.give(s.clip('polearm-run').loop(F=18),.70,True,carry,lambda D,p:hold(D,p,s.chest(p,.26,-.30,-.06),[-.14,.66,-.72],far=.42))
         F=30; u=np.linspace(0,1,F); a=s.clip('spear-thrust').warp([(0,.0),(.16,.27),(.31,.53),(.45,.60),(1,1.33)],F); th=ss(.02,.17,u)*(1-ss(.18,.31,u)); hi=ss(.17,.31,u)*(1-ss(.50,.95,u))
         way=s.keys(F,[(0,(.29,-.19,.07)),(.17,(.32,-.16,.24)),(.31,(.24,-.06,-.28)),(.44,(.24,-.07,-.24)),(1,(.29,-.19,.07))])

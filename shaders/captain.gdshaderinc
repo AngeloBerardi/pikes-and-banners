@@ -16,9 +16,9 @@ void captain_move(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, float time) {
 	vec3 n1 = n;
 	vec3 v0 = v;
 	vec3 n0 = n;
-	soldier_anim(v1, n1, uv, rig, act_b, time);
+	soldier_anim(v1, n1, uv, rig, act_b, time, -1.0);
 	if (act_k < 0.999) {
-		soldier_anim(v0, n0, uv, rig, act_a, time);
+		soldier_anim(v0, n0, uv, rig, act_a, time, -1.0);
 		v1 = mix(v0, v1, act_k);
 		n1 = normalize(mix(n0, n1, act_k) + n1 * 0.001);
 	}

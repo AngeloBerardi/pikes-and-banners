@@ -22,12 +22,13 @@ void vertex() {
 	vert *= 0.94 + 0.12 * h1(c.r + 3.0);
 	float sc = max(length(MODEL_MATRIX[0].xyz), 0.0001);
 	float d = length((MODELVIEW_MATRIX * vec4(vert, 1.0)).xyz);
-	// eyes, lips and brows (UV.y = -1) take no line of their own
-	VERTEX = vert + nor * clamp(d * px / sc, width * 0.35, width) * (UV.y < -0.5 ? 0.0 : 1.0);
+	VERTEX = vert + nor * clamp(d * px / sc, width * 0.35, width);
 	if (curve.z > 0.0) {
 		vec2 far = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz - curve.xy;
 		VERTEX.y -= dot(far, far) * curve.z / max(MODEL_MATRIX[1][1], 0.01);
 	}
+	// eyes, lips and brows (UV.y = -1) take no line of their own: with no width it would lie on them, black
+	if (UV.y < -0.5) { VERTEX = vec3(0.0); }
 }
 
 void fragment() {

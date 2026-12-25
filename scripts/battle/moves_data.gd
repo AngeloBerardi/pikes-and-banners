@@ -24,9 +24,9 @@ static func prepare() -> void:
 	Men._img = img
 
 ## the picture of half floats stored in the file, or null if the file is not as expected
-static func read() -> Image:
-	var tex := load(FILE) as ImageTexture
-	var raw := _unpack(FileAccess.get_file_as_bytes(FILE))
+static func read(file := FILE) -> Image:
+	var tex := load(file) as ImageTexture
+	var raw := _unpack(FileAccess.get_file_as_bytes(file))
 	if tex == null or raw.is_empty():
 		return null
 	var w := tex.get_width()

@@ -362,14 +362,42 @@ func _limb(turn: Array[Basis], pts: PackedVector3Array, a: int, b: int, c: int, 
 	pts[b] = mid
 	pts[c] = end
 
-## brings a fist (0 left, 1 right) to a point, closed round a shaft that runs along `along` (or as it is)
+## brings a fist (0 left, 1 right) to a point, closed round a shaft that runs along `along` (or empty, in line with
+## the arm). The arm is a real one (as in tools/men/anatomy.py): the elbow is a hinge and folds one way only, the
+## forearm takes half of the turn of the hand, the fist turns round what it holds until the wrist is straightest
 func _fist(turn: Array[Basis], pts: PackedVector3Array, side: int, to: Vector3, along: Vector3, pole: Vector3) -> void:
 	var J := Men.joints()
 	var F := Men.fists()
 	var h := 9 + side * 4
+	var fore0 := (J[h] - J[h - 1]).normalized()
+	var upper0 := (J[h - 1] - J[h - 2]).normalized()
+	var hinge0 := upper0.cross(fore0).normalized()
 	if along != Vector3.ZERO:
 		turn[h] = _arc(turn[h] * F[side * 2 + 1], along) * turn[h]
-	_limb(turn, pts, h - 2, h - 1, h, to - turn[h] * (F[side * 2] - J[h]), pole)
+	for k in 3:
+		_limb(turn, pts, h - 2, h - 1, h, to - turn[h] * (F[side * 2] - J[h]), pole)
+		var fore := (pts[h] - pts[h - 1]).normalized()
+		var reach := (pts[h] - pts[h - 2]).normalized()
+		var hinge := (pole - reach * pole.dot(reach)).cross(reach).normalized()
+		turn[h - 2] = _along((pts[h - 1] - pts[h - 2]).normalized(), hinge) * _along(upper0, hinge0).inverse()
+		var straight := _along(fore, hinge) * _along(fore0, hinge0).inverse()
+		if along == Vector3.ZERO:
+			turn[h] = straight
+		elif k < 2:
+			var a := along.normalized()
+			var has := turn[h] * fore0
+			has -= a * has.dot(a)
+			var wants := fore - a * fore.dot(a)
+			var sure := smoothstep(0.05, 0.35, minf(has.length(), wants.length()))
+			if sure > 0.0:
+				turn[h] = Basis(a, has.signed_angle_to(wants, a) * sure) * turn[h]
+		var q := (turn[h] * straight.inverse()).get_rotation_quaternion()
+		turn[h - 1] = Basis(fore, wrapf(2.0 * atan2(Vector3(q.x, q.y, q.z).dot(fore), q.w), -PI, PI) * 0.5) * straight
+
+## the turn that has a bone along `d` and its hinge along `hinge`
+static func _along(d: Vector3, hinge: Vector3) -> Basis:
+	var n := (hinge - d * hinge.dot(d)).normalized()
+	return Basis(d, n, d.cross(n))
 
 # ---------------------------------------------------------------- the arc left by the blade
 func _update_trail(on: bool, heavy: bool) -> void:

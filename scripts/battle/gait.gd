@@ -19,10 +19,14 @@ static func of(mount: String) -> PackedFloat32Array:
 		_strides[mount] = out
 	return _strides[mount]
 
+const FILE := "res://assets/models/beast_moves.res"
 static var _img: Image
 static func _cards() -> Image:
 	if _img == null:
-		_img = (load("res://assets/models/beast_moves.res") as Texture2D).get_image()
+		# from the file: a phone cannot read a texture back (MovesData)
+		_img = MovesData.read(FILE)
+		if _img == null:
+			_img = (load(FILE) as Texture2D).get_image()
 	return _img
 
 ## the pace wanted at `v` metres of the model a second; `now` is the one he has: he does not change his mind at
