@@ -23,6 +23,11 @@ const SCREENS := {
 	"duel": "res://scripts/battle/duel_screen.gd",
 }
 
+func _ready() -> void:
+	# before any figure is made: on phones and in browsers the texture cannot be asked for its numbers
+	if DisplayServer.get_name() != "headless":
+		MovesData.prepare()
+
 ## the few facts of a saved campaign shown on the title screen ({} if there is none)
 func save_summary(shelf := false) -> Dictionary:
 	_settle()

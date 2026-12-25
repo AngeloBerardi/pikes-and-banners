@@ -31,6 +31,10 @@ func _ready() -> void:
 			var lu: Node = load("res://scripts/tools/look_ui.gd").new()
 			lu.out = a.substr(5)
 			add_child(lu)
+		if a.begins_with("--captain="):
+			var lc: Node = load("res://scripts/tools/look_captain.gd").new()
+			lc.out = a.substr(10)
+			add_child(lc)
 		if a.begins_with("--siege="):
 			var ls: Node = load("res://scripts/tools/look_siege.gd").new()
 			ls.out = a.substr(8)

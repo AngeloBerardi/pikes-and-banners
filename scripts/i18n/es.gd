@@ -168,6 +168,7 @@ const T := {
 	"Ho capito": "Entendido",
 	"Fatto!": "¡Hecho!",
 	"A caso": "Al azar",
+	"Trascina il capitano per girarlo; con due dita o con la rotella ti avvicini.": "Arrastra al capitán para girarlo; con dos dedos o con la rueda te acercas.",
 	"Colori e stemma sono quelli di tutta la compagnia: bandiere, scudi e giubbe.": "Estos colores y armas son de toda la compañía: banderas, escudos y jubones.",
 	"No": "No",
 	"Insegna": "Mueble",

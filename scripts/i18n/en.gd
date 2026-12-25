@@ -99,6 +99,7 @@ const T := {
 	"Ho capito": "Got it",
 	"Fatto!": "Done!",
 	"A caso": "At random",
+	"Trascina il capitano per girarlo; con due dita o con la rotella ti avvicini.": "Drag the captain to turn him; pinch or use the wheel to come closer.",
 	"Colori e stemma sono quelli di tutta la compagnia: bandiere, scudi e giubbe.": "These colours and arms belong to the whole company: banners, shields and tunics.",
 	"No": "No",
 	"Insegna": "Charge",

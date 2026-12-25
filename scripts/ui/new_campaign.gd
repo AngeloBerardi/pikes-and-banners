@@ -23,7 +23,7 @@ var _dice := 0
 func _ready() -> void:
 	theme = UI.theme()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	Vista.behind(self, 22, 0.66)
+	Vista.behind(self, 22, 0.66).freeze()
 	var mg := MarginContainer.new()
 	for k in ["left", "right", "top", "bottom"]:
 		mg.add_theme_constant_override("margin_" + k, 18)
