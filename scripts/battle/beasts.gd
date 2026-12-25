@@ -9,6 +9,8 @@ extends RefCounted
 const SETS := ["horse", "deer", "elk", "reindeer", "gazelle", "goat", "sheep", "cow", "bison", "buffalo", "camel", "elephant",
 	"wolf", "bear", "boar", "lion", "tiger"]
 const SAME := {"panther": "tiger"}
+## these are bigger than they were sculpted: their bones already know it (tools/beasts/rig.py, SIZE)
+const SIZE := {"camel": 1.10, "buffalo": 1.13}
 
 ## the row of its movements in assets/models/beast_moves.res
 static func set_of(kind: String) -> int:
@@ -25,7 +27,9 @@ static func has(kind: String) -> bool:
 	return pack().parts.has(kind + "/0")
 
 ## adds a beast to a model at the current level of detail
-static func put(st: Sculpt, kind: String, size := 1.0, paint := Callable()) -> void:
+static func put(st: Sculpt, kind: String, size := 0.0, paint := Callable()) -> void:
+	if size <= 0.0:
+		size = SIZE.get(kind, 1.0)
 	var p := pack().parts
 	st.beast = set_of(kind)
 	st.back = PackedVector2Array()
