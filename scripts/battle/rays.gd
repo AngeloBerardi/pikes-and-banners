@@ -47,6 +47,7 @@ func _ready() -> void:
 			mm.set_instance_transform(k, Transform3D.IDENTITY)
 			mm.set_instance_custom_data(k, Color(x, y, 0, 0))
 			k += 1
+	_shaft_m.set_shader_parameter("share", [0.4, 0.5, 0.75][clampi(Settings.quality, 0, 2)])
 	shafts = MultiMeshInstance3D.new()
 	shafts.multimesh = mm
 	shafts.material_override = _shaft_m
@@ -93,8 +94,8 @@ func _process(delta: float) -> void:
 		var aim := eye + fwd * minf(deep, size * 3.0)
 		_shaft_m.set_shader_parameter("focus", Vector3(aim.x, _floor(), aim.z))
 		_shaft_m.set_shader_parameter("cell", size)
-		_shaft_m.set_shader_parameter("thick", Vector2(size * 0.14, size * 0.36))
-		_shaft_m.set_shader_parameter("tall", size * 2.1)
+		_shaft_m.set_shader_parameter("thick", Vector2(size * 0.11, size * 0.27))
+		_shaft_m.set_shader_parameter("tall", size * 1.8)
 		_shaft_m.set_shader_parameter("tint", Look.rays_tint)
 		_shaft_m.set_shader_parameter("power", force * 0.44 * _near(deep))
 	# --- the veil: only when the sun is before the eye, or little out of the picture

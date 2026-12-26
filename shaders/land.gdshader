@@ -128,40 +128,46 @@ void fragment() {
 	// alpine meadow and rock
 	float alp = smoothstep(0.36, 0.46, h);
 	c = mix(c, vec3(0.17, 0.25, 0.07) * (0.9 + 0.2 * vnoise(p * 0.2)), alp * 0.7 * (1.0 - clamp(barren + sav, 0.0, 1.0)));
-	// the walls of rock are painted from the side they face, or their marks would run down in streaks
-	float facing = smoothstep(0.35, 0.65, abs(wnrm.x) / (abs(wnrm.x) + abs(wnrm.z) + 0.001));
-	vec2 wall = vec2(mix(p.x, p.y, facing), wpos.y);
-	float steep = smoothstep(0.2, 0.45, slope);
-	// broad soft blotches of lighter and darker stone and faint level beds; each mark is read
-	// from above and from the side, and the two are mixed by how steep it is. Only the smooth
-	// channel of the noise: anything sharper, stretched on a cliff, turns into lines
-	float blotch = mix(texture(noise_tex, p * 0.013).r, texture(noise_tex, wall * 0.013).r, steep);
-	// the painted rock: slabs, beds and cracks
-	vec2 ruv = (steep > 0.35 ? wall : p) * 0.052;
-	vec2 rdx = dFdx(ruv);
-	vec2 rdy = dFdy(ruv);
-	vec4 rm = vec4(0.5);
-	if (slope > 0.18 || h > 0.47) { rm = painted_grad(P_ROCK, ruv, rdx * 0.7, rdy * 0.7); }      // read only where there is any
-	float strata = texture(noise_tex, vec2(wall.x * 0.003, wall.y * 0.021)).r;
-	vec3 stone_col = mix(rock, vec3(0.55, 0.27, 0.12), clamp(des + sav * 0.6, 0.0, 1.0));   // red rock in the sun
-	vec3 rk = stone_col * (0.78 + 0.44 * blotch) * (rm.r * 2.0) * (0.86 + 0.28 * rm.a) * (1.0 + (strata - 0.5) * 0.2 * steep);
-	rk = mix(rk, vec3(0.2, 0.28, 0.06), smoothstep(0.5, 0.28, slope) * 0.4 * (1.0 - barren));
-	float rocky = smoothstep(0.34, 0.44, slope + (fbm3(p * 0.08) - 0.5) * 0.25) + smoothstep(0.5, 0.58, h) * 0.6;
-	float rk_k = clamp(rocky, 0.0, 1.0);
-	// green ledges cling to the gentler faces
-	float ledge = smoothstep(0.55, 0.72, texture(noise_tex, p * 0.033 + vec2(0.31, 0.57)).r) * smoothstep(0.7, 0.4, slope);
-	rk = mix(rk, grass_a * 0.7, ledge * (1.0 - alp * 0.6) * (1.0 - barren));
-	c = mix(c, rk, rk_k);
-	// break up the flat facets of the large triangles
-	vec2 bump = mix(vec2(texture(noise_tex, p * 0.031).r, texture(noise_tex, p.yx * 0.031 + 0.5).r),
-		vec2(texture(noise_tex, wall * 0.031).r, texture(noise_tex, wall.yx * 0.031 + 0.5).r), steep) - 0.5;
-	vec3 bn = normalize(wnrm + vec3(bump.x, 0.0, bump.y) * 0.25 * rk_k);
-	// rock is cut into flat facets: each face of the land takes a single tone, lit or shaded
+	// rock: only where there is any (steep faces, high ground). The flat land, most of the map, reads nothing here
+	float rk_k = 0.0;
 	vec3 facet = normalize(cross(dFdx(wpos), dFdy(wpos)));
 	facet *= sign(dot(facet, wnrm) + 0.0001);
-	bn = normalize(mix(bn, facet, rk_k * 0.85));
+	vec3 bn = wnrm;
+	vec2 px = dFdx(p);
+	vec2 py = dFdy(p);
+	float yx = dFdx(wpos.y);
+	float yy = dFdy(wpos.y);
+	if (slope > 0.21 || h > 0.49) {
+		// the walls of rock are painted from the side they face, or their marks would run down in streaks
+		float facing = smoothstep(0.35, 0.65, abs(wnrm.x) / (abs(wnrm.x) + abs(wnrm.z) + 0.001));
+		vec2 wall = vec2(mix(p.x, p.y, facing), wpos.y);
+		vec2 wx = vec2(mix(px.x, px.y, facing), yx);
+		vec2 wy = vec2(mix(py.x, py.y, facing), yy);
+		float steep = smoothstep(0.2, 0.45, slope);
+		// broad soft blotches of lighter and darker stone and faint level beds; each mark is read
+		// from above and from the side, and the two are mixed by how steep it is. Only the smooth
+		// channel of the noise: anything sharper, stretched on a cliff, turns into lines
+		float blotch = mix(textureGrad(noise_tex, p * 0.013, px * 0.013, py * 0.013).r, textureGrad(noise_tex, wall * 0.013, wx * 0.013, wy * 0.013).r, steep);
+		// the painted rock: slabs, beds and cracks
+		bool up_there = steep <= 0.35;
+		vec4 rm = painted_grad(P_ROCK, (up_there ? p : wall) * 0.052, (up_there ? px : wx) * 0.036, (up_there ? py : wy) * 0.036);
+		float strata = textureGrad(noise_tex, wall * vec2(0.003, 0.021), wx * vec2(0.003, 0.021), wy * vec2(0.003, 0.021)).r;
+		vec3 stone_col = mix(rock, vec3(0.55, 0.27, 0.12), clamp(des + sav * 0.6, 0.0, 1.0));   // red rock in the sun
+		vec3 rk = stone_col * (0.78 + 0.44 * blotch) * (rm.r * 2.0) * (0.86 + 0.28 * rm.a) * (1.0 + (strata - 0.5) * 0.2 * steep);
+		rk = mix(rk, vec3(0.2, 0.28, 0.06), smoothstep(0.5, 0.28, slope) * 0.4 * (1.0 - barren));
+		float rocky = smoothstep(0.34, 0.44, slope + (fbm3(p * 0.08) - 0.5) * 0.25) + smoothstep(0.5, 0.58, h) * 0.6;
+		rk_k = clamp(rocky, 0.0, 1.0);
+		// green ledges cling to the gentler faces
+		float ledge = smoothstep(0.55, 0.72, textureGrad(noise_tex, p * 0.033 + vec2(0.31, 0.57), px * 0.033, py * 0.033).r) * smoothstep(0.7, 0.4, slope);
+		rk = mix(rk, grass_a * 0.7, ledge * (1.0 - alp * 0.6) * (1.0 - barren));
+		// every edge that looks at the sun takes its light
+		vec3 lean = (up_there ? vec3(rm.g - 0.5, 0.0, rm.b - 0.5) : vec3((rm.g - 0.5) * (1.0 - facing), rm.b - 0.5, (rm.g - 0.5) * facing)) * 2.0;
+		rk *= 1.0 + (0.35 + 0.65 * near) * paint_light(lean, sun_dir);
+		c = mix(c, rk, rk_k);
+		// rock is cut into flat facets: each face of the land takes a single tone, lit or shaded
+		bn = normalize(mix(wnrm, facet, rk_k * 0.85));
+	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(bn, 0.0)).xyz);
-	c *= 1.0 + rk_k * (0.35 + 0.65 * near) * paint_light(paint_tilt(rm, NORMAL, rdx, rdy, dFdx(VERTEX), dFdy(VERTEX)), (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz);
 	vec2 tdx = vec2(dot(dFdx(p), vec2(0.40, 0.105)), dot(dFdx(p), vec2(0.105, -0.40)));
 	vec2 tdy = vec2(dot(dFdy(p), vec2(0.40, 0.105)), dot(dFdy(p), vec2(0.105, -0.40)));
 	// snow on the peaks, held by the flats, cut by the steep faces

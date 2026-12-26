@@ -75,6 +75,12 @@ func _view(b: Control, at: Vector3, dist: float, yaw: float) -> void:
 	b.yaw = yaw
 	await _frames(5)
 
+## milliseconds of processor this program has used (Linux)
+func _worked() -> float:
+	var f := FileAccess.open("/proc/self/stat", FileAccess.READ)
+	var w := f.get_line().get_slice(") ", 1).split(" ")
+	return (float(w[11]) + float(w[12])) * 10.0
+
 func _count() -> String:
 	await _frames(3)
 	await RenderingServer.frame_post_draw
@@ -419,6 +425,17 @@ func _run() -> void:
 	if "census" in only:
 		var cb: Control = await _battle(9.0, 4217)
 		_census(cb.view)
+	if "time" in only:
+		# how long a picture takes, the same views each time: to compare one version with another on the same machine
+		var tb: Control = await _battle(17.5, 4217)
+		var tr: Regiment = tb.sim.regs[1]
+		for v in [["da vicino", 18.0, 0.4], ["media", 46.0, -0.7], ["lontano", 105.0, 0.0], ["verso il sole", 26.0, 2.4]]:
+			await _view(tb, Vector3(tr.pos.x, 0, tr.pos.y), v[1], v[2])
+			# the work of the processor, not the clock: the machine may be busy with something else
+			var t0 := _worked()
+			for q in 12:
+				await RenderingServer.frame_post_draw
+			print("time %s: %.0f ms" % [v[0], (_worked() - t0) / 12.0])
 	if "split" in only:
 		var sb: Control = await _battle(9.0, 4217)
 		var first: Regiment = sb.sim.regs[1]

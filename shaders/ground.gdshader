@@ -37,7 +37,10 @@ void fragment() {
 	vec4 mid = texture(noise_tex, p * 0.0093 + vec2(0.2, 0.6));
 	vec3 c = meadow_col(p);
 	// far ground keeps only its broad, slow tones: no fine pattern to shimmer
-	float near = 1.0 - smoothstep(38.0, 120.0, length(wpos - CAMERA_POSITION_WORLD));
+	float far = length(wpos - CAMERA_POSITION_WORLD);
+	float near = 1.0 - smoothstep(38.0, 120.0, far);
+	vec2 px = dFdx(p);
+	vec2 py = dFdy(p);
 	// thin brush strokes that run down the slope of each hill (across the wind on the flat), as a
 	// painter lays them. Three fixed directions, mixed by how well each follows the slope: strokes
 	// turned point by point would curl into whirlpools
@@ -46,9 +49,18 @@ void fragment() {
 	vec2 want = normalize(mix(vec2(0.86, 0.51), down / max(steep, 0.0001), smoothstep(0.03, 0.14, steep)));
 	vec3 way = pow(abs(vec3(dot(want, vec2(0.86, 0.51)), dot(want, vec2(-0.0117, 1.0)), dot(want, vec2(-0.8717, 0.49)))), vec3(20.0));
 	way /= way.x + way.y + way.z;
-	float stroke = texture(noise_tex, vec2(dot(p, vec2(0.86, 0.51)), dot(p, vec2(-0.51, 0.86))) * vec2(0.032, 0.36)).g * way.x
-		+ texture(noise_tex, vec2(dot(p, vec2(-0.0117, 1.0)), dot(p, vec2(-1.0, -0.0117))) * vec2(0.032, 0.36) + 0.31).g * way.y
-		+ texture(noise_tex, vec2(dot(p, vec2(-0.8717, 0.49)), dot(p, vec2(-0.49, -0.8717))) * vec2(0.032, 0.36) + 0.67).g * way.z;
+	// only the directions that count are read: on the flat, one
+	float stroke = 0.0;
+	float told = 0.0;
+	for (int i = 0; i < 3; i++) {
+		if (way[i] < 0.06) { continue; }
+		vec2 d = i == 0 ? vec2(0.86, 0.51) : (i == 1 ? vec2(-0.0117, 1.0) : vec2(-0.8717, 0.49));
+		vec2 e = vec2(-d.y, d.x);
+		vec2 k = vec2(0.032, 0.36);
+		stroke += way[i] * textureGrad(noise_tex, vec2(dot(p, d), dot(p, e)) * k + float(i) * 0.33, vec2(dot(px, d), dot(px, e)) * k, vec2(dot(py, d), dot(py, e)) * k).g;
+		told += way[i];
+	}
+	stroke /= max(told, 0.06);
 	float paint = smoothstep(0.6, 0.66, stroke) * 0.11 - smoothstep(0.36, 0.3, stroke) * 0.09;
 	c *= 1.0 + paint * (0.45 + 0.55 * near);
 	// what lies on the ground here: turf, bare earth, the leaves of the wood, cobbles; one painted tile each,
@@ -59,23 +71,29 @@ void fragment() {
 	if (street) { what = mid.r > 0.5 ? P_COBBLES : P_EARTH; }
 	else if (bare + (fine.b - 0.5) * 0.10 > 0.735) { what = P_EARTH; }
 	else if (COLOR.r + (fine.b - 0.5) * 0.35 > 0.5) { what = P_LITTER; }
-	vec2 tuv = vec2(dot(p, vec2(0.342, 0.090)), dot(p, vec2(0.090, -0.342)));
-	vec2 tdx = dFdx(tuv);
-	vec2 tdy = dFdy(tuv);
-	vec4 m = painted_grad(what, tuv, tdx * 0.7, tdy * 0.7);
+	// far away a blade is less than a point of the screen: nothing is read there
+	float see = 1.0 - smoothstep(60.0, 115.0, far);
+	vec4 m = vec4(0.5);
+	if (see > 0.01) {
+		vec2 tuv = vec2(dot(p, vec2(0.342, 0.090)), dot(p, vec2(0.090, -0.342)));
+		m = mix(m, painted_grad(what, tuv, vec2(dot(px, vec2(0.342, 0.090)), dot(px, vec2(0.090, -0.342))) * 0.7, vec2(dot(py, vec2(0.342, 0.090)), dot(py, vec2(0.090, -0.342))) * 0.7), see);
+	}
 	float lawn = what == P_TURF ? 1.0 - snow : 0.0;
 	// blade by blade: some take the yellow of the sun, some the blue of the shade
 	c *= mix(vec3(1.0), (0.34 + 1.32 * m.r) * mix(vec3(0.90, 0.98, 1.06), vec3(1.10, 1.02, 0.86), m.a), lawn * (0.35 + 0.65 * near));
+	// and how it leans to the sun
+	float lean = clamp((dot(sun_dir.xz, vec2(0.967, 0.254)) * (m.g - 0.5) + dot(sun_dir.xz, vec2(0.254, -0.967)) * (m.b - 0.5)) * 2.0, -0.45, 0.5) * (what == P_TURF ? 0.6 : 1.0);
 	// drifts of small flowers and clover seen from above, between the blades
 	float bloom_n = texture(noise_tex, p * 0.017 + vec2(0.11, 0.83)).r;
-	float dots = step(0.80, texture(noise_tex, p * 0.41).b) * smoothstep(0.56, 0.66, bloom_n) * near * (1.0 - snow);
+	float dots = smoothstep(0.56, 0.66, bloom_n) * near * (1.0 - snow);
+	if (dots > 0.01) { dots *= step(0.80, textureGrad(noise_tex, p * 0.41, px * 0.41, py * 0.41).b); }
 	c = mix(c, mix(vec3(0.80, 0.78, 0.62), vec3(0.72, 0.50, 0.10), step(0.5, fine.a)), dots * 0.55);
 	// higher ground catches a paler light
 	c *= 0.92 + 0.16 * COLOR.g;
 	// warm bare earth in worn patches, with pebbles
 	float earth_k = max(smoothstep(0.735, 0.80, bare), what == P_EARTH ? 0.72 : 0.0) * (1.0 - snow);
 	vec3 e = earth * (0.92 + 0.16 * fine.r * near);
-	if (what == P_EARTH) { e *= mix(1.0, m.r * 2.0, 0.45 + 0.55 * near); }
+	if (what == P_EARTH) { e *= m.r * 2.0; }
 	c = mix(c, mix(c, e, 0.4), smoothstep(0.66, 0.74, bare) * (1.0 - snow));
 	c = mix(c, e, earth_k);
 	// forest floor: deep moss with fallen leaves
@@ -86,22 +104,19 @@ void fragment() {
 	c = mix(c, litter, smoothstep(0.2, 0.8, COLOR.r) * 0.75 * (1.0 - snow * 0.6));
 	// cliffs: layered stone on the steep banks, a lip of grass above
 	float slope = 1.0 - clamp(wnrm.y, 0.0, 1.0);
-	vec2 wall = vec2(abs(wnrm.x) > abs(wnrm.z) ? p.y : p.x, wpos.y) * 0.17;
-	vec2 wdx = dFdx(wall);
-	vec2 wdy = dFdy(wall);
-	vec4 rm = vec4(0.5);
-	if (slope > 0.09) { rm = painted_grad(P_ROCK, wall, wdx * 0.7, wdy * 0.7); }      // read only where there is any
-	vec3 r = rock * rm.r * 2.0 * mix(vec3(1.08, 1.0, 0.90), vec3(0.90, 0.98, 1.08), rm.a) * (0.84 + 0.32 * rm.a);
 	float cliff = smoothstep(0.17, 0.25, slope + (fine.r - 0.5) * 0.12);
-	c = mix(c, r, cliff);
+	if (cliff > 0.01) {
+		bool side = abs(wnrm.x) > abs(wnrm.z);
+		vec4 rm = painted_grad(P_ROCK, vec2(side ? p.y : p.x, wpos.y) * 0.17, vec2(side ? px.y : px.x, dFdx(wpos.y)) * 0.12, vec2(side ? py.y : py.x, dFdy(wpos.y)) * 0.12);
+		c = mix(c, rock * rm.r * 2.0 * mix(vec3(1.08, 1.0, 0.90), vec3(0.90, 0.98, 1.08), rm.a) * (0.84 + 0.32 * rm.a), cliff);
+		lean = mix(lean, clamp(((side ? sun_dir.z : sun_dir.x) * (rm.g - 0.5) + sun_dir.y * (rm.b - 0.5)) * 2.0, -0.45, 0.5), cliff);
+	}
 	// the banks of rock are cut into flat facets, each in one tone of the light
 	vec3 facet = normalize(cross(dFdx(wpos), dFdy(wpos)));
 	facet *= sign(dot(facet, wnrm) + 0.0001);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix(wnrm, facet, cliff * 0.85)), 0.0)).xyz);
 	// the relief of what lies there: edges toward the sun take its light
-	vec3 sun_v = (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz;
-	vec3 tilt = cliff > 0.5 ? paint_tilt(rm, NORMAL, wdx, wdy, dFdx(VERTEX), dFdy(VERTEX)) : paint_tilt(m, NORMAL, tdx, tdy, dFdx(VERTEX), dFdy(VERTEX)) * (what == P_TURF ? 0.6 : 1.0);
-	float relief = 1.0 + (0.30 + 0.70 * near) * 0.95 * paint_light(tilt, sun_v) * (1.0 - snow * 0.7);
+	float relief = 1.0 + 0.95 * lean * (1.0 - snow * 0.7);
 	c *= relief;
 	// cultivated plots
 	for (int i = 0; i < 4; i++) {
