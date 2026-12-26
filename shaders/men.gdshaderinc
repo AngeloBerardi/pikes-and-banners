@@ -122,8 +122,8 @@ void men_anim(inout vec3 v, inout vec3 n, vec2 uv, vec2 rig, vec4 c, float time,
 		base[k].card = texelFetch(moves_tex, ivec2(s, st), 0);
 		base[k].u = time * own / abs(base[k].card.w) + id * 7.0;
 		bool goes = s == 2 || s == 3 || s == 11;
-		// the walk and the run put the same foot down together; the flight is a tenth of a stride ahead
-		if (goes && beat.x >= 0.0) { base[k].u = s == 2 ? beat.x : (s == 3 ? beat.y : beat.y + (rides ? 0.0 : 0.9)); }
+		// the walk, the run and the flight put the same foot down together
+		if (goes && beat.x >= 0.0) { base[k].u = s == 2 ? beat.x : beat.y; }
 		if (goes && ws[k] > most) { most = ws[k]; hip = base[k]; hip.w = 1.0; }
 	}
 	Layer over;

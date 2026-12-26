@@ -197,7 +197,7 @@ class Clear:
             if m in free: continue
             r=(1. if round_ or loop or lie is not None else .5) if m==main and blade is not None else 1.; H,E=s.posture(D,p,m,*st[m],loop,r,flip=held_o and m==o and s.kit not in('gun','horsegun'),edged=m==main and not round_); st[m][1]=H; st[m][2]=E; s.place(D,p,m,*st[m])
         if blade is not None: blade=(blade[0],np.einsum('fij,fjk->fik',st[main][1],loc_))
-        G0={m:st[m][0].copy() for m in 'lr'}; H0={m:st[m][1].copy() for m in 'lr'}; far0=far; fr_=None if far is None else np.full(F,float(far)); phi=np.zeros(F); tilt=np.full(F,.17); off=np.zeros(F); held=None
+        G0={m:st[m][0].copy() for m in 'lr'}; H0={m:st[m][1].copy() for m in 'lr'}; far0=None if far is None else float(np.mean(far)); fr_=None if far is None else np.broadcast_to(np.asarray(far,float),(F,)).copy(); phi=np.zeros(F); tilt=np.full(F,.17); off=np.zeros(F); held=None
         if blade is not None:
             pts,Rw=blade; loc=np.einsum('fji,fjk->fik',H0[main],Rw); y0,y1=pts[:,1].min(),pts[:,1].max(); rod=np.stack([np.zeros(48),np.linspace(y0,y1,48),np.zeros(48)],1); allp=np.vstack([pts,rod]); np_=len(pts)
         board=s.get('off') if shield else None
@@ -245,6 +245,9 @@ class Clear:
                     if not side.any(): continue
                     dd=np.where(side,d,0); i=dd.argmax(1); c=n[q,i]*dd[q,i][:,None]; rr=X[q,i]-G; L=np.maximum((rr*rr).sum(1),1e-4); lever=ss(.10,.30,np.sqrt(L)); w=np.cross(rr,c)/np.maximum(L,.04)[:,None]*(.62*lever)[:,None]; H=np.einsum('fij,fjk->fik',rotv(w),H); G=G+c*(.62*(1-.65*lever))[:,None]
                 # he gives way, he does not turn his weapon about
+                if lie is None and k<steps-4:
+                    # and comes back to the way he meant it to point: the point is what the blow is about, a fist can hold a little askew
+                    back=Ro.from_matrix(np.einsum('fij,fkj->fik',H0[main],H)).as_rotvec()*(.34 if far is not None else .16); H=np.einsum('fij,fjk->fik',rotv(back),H)
                 rv=Ro.from_matrix(np.einsum('fij,fkj->fik',H,H0[main])).as_rotvec(); l=np.linalg.norm(rv,axis=1); mx=.62 if lie is None else .75+1.6*lie; H=np.where((l>mx)[:,None,None],np.einsum('fij,fjk->fik',rotv(rv*(mx/np.maximum(l,1e-6))[:,None] if np.ndim(mx) else rv*(mx/np.maximum(l,1e-6))[:,None]),H0[main]),H); g_=G-G0[main]; l=np.linalg.norm(g_,axis=1); mx=.24 if lie is None else .30+.45*lie; G=G0[main]+g_*np.minimum(1,mx/np.maximum(l,1e-6))[:,None]
                 st[main][0]=G; st[main][1]=H; Rn=np.einsum('fij,fjk->fik',H,loc)
                 if far is not None and o not in free:
@@ -343,7 +346,7 @@ class Hang:
                 r=np.einsum('fij,nj->fni',Q[:,k],P-hz[k]); parts.append(r); X+=W[None,:,k,None]*(r+hz[k])
             return X,parts
         for it in range(last):
-            X,r=at(th); w=np.einsum('fij,fnj->fni',R,X-s.pos[b])+o[:,None]; d,n=s.c.deep(D,p,w,('thigh_l','calf_l','thigh_r','calf_r') if not floor else ('thigh_l','thigh_r'),.026 if horse else .016); d=np.maximum(d,0)*lev; d5,n5=s.c.deep(D,p,w,('hips',),-.045 if not floor else -.02); d,n=most((d,n),(np.maximum(d5,0)*lev,n5))
+            X,r=at(th); w=np.einsum('fij,fnj->fni',R,X-s.pos[b])+o[:,None]; d,n=s.c.deep(D,p,w,('thigh_l','calf_l','thigh_r','calf_r') if not floor else ('thigh_l','thigh_r'),.026 if horse else .016); d=np.maximum(d,0)*lev; d5,n5=s.hips(D,p,w,-.045 if not floor else -.02); d,n=most((d,n),(np.maximum(d5,0)*lev,n5))
             if horse: d2,n2=s.c.horse(w,.008); d,n=most((d,n),(d2*lev,n2))
             nl=np.einsum('fji,fnj->fni',R,n); J=[np.cross(TANG[k],r[k]) for k in range(8)]; g=np.stack([np.einsum('fnj,fnj->fn',J[k],nl)*W[None,:,k] for k in range(8)],2); q=d/np.maximum((g*g).sum(2),1.2e-2); step=np.degrees(q[...,None]*np.maximum(g,0)).max(1)
             if floor:
@@ -353,6 +356,9 @@ class Hang:
             fall=.16*(th-th0) if it<34 else 0.; th=np.clip(th+np.clip(step,-12.,12.)*.8-fall*(np.abs(step)<.3),lo,hi)
             if it in(18,34,46): th=np.maximum(smooth(f3(th) if not floor else th,1.0 if it<40 else .6,loop),np.minimum(th0,th))
         th=smooth(th,1.4 if floor else .7,loop); Q=rotv(TANG[None]*np.radians(th)[...,None]); s.left=float(np.percentile(d,99.9)); Rw=np.einsum('fij,fkjl->fkil',R,Q); T=np.einsum('fij,kj->fki',R,hz-s.pos[b])+o[:,None]; return [(Rw[:,k],T[:,k]) for k in range(8)]
+    def hips(s,D,p,w,grow):
+        """the hips of the man, not the quiver that some archers hang there: that lies on the skirt, it does not spread it"""
+        k=s.c.kit; s.c.kit={'bow':'sword','horsebow':'rider'}.get(k,k); o=s.c.deep(D,p,w,('hips',),grow); s.c.kit=k; return o
     def cloak(s,D,p,loop,horse=False,floor=False,panels=None):
         """two lengths of cloth, one hinged at the shoulders, the other to the first at the height of the belt"""
         F=len(D); under=s.cloth(D,p,panels,'skirt_cloaked') if panels is not None and s.c.get('skirt_cloaked') is not None else None; P=s.c.get('cloak'); P=np.array([[0,.9,.3]]) if P is None else P[(P[:,1]<1.32)&(P[:,2]>.03)]

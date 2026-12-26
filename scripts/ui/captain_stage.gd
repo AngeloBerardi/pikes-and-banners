@@ -199,6 +199,7 @@ func _ready() -> void:
 	_saddle = -Vector3.UP.cross(_way) * 1.0
 	vp = SubViewport.new()
 	vp.own_world_3d = true
+	set_meta("rays_cell", 0.0)      # by the fire, at evening: no sun to see
 	Look.finish(self, vp)
 	if Settings.pixel_art:
 		vp.msaa_3d = Viewport.MSAA_2X

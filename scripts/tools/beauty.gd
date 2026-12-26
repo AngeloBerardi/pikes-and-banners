@@ -539,6 +539,18 @@ func _run() -> void:
 		await _view(hb, hc + Vector3(0, 0, -6), 46.0, -0.7)
 		await _snap("hour_noon_mid_nopaint")
 		PixelArt.toggle_paint(hb.svc)
+	if "rays" in only:
+		# the sun in the air: a field at three hours, looking toward it and across it
+		var rb: Control = await _battle(18.4, 4217)
+		var rr: Regiment = rb.sim.regs[1]
+		var rc := Vector3(rr.pos.x, 0, rr.pos.y)
+		for h in [[10.0, "morning"], [16.5, "afternoon"], [18.6, "golden"]]:
+			rb.view.set_hour(float(h[0]))
+			var sun_yaw := atan2(-Look.sun_to.x, -Look.sun_to.z)
+			await _view(rb, rc, 20.0, sun_yaw)
+			await _snap("rays_%s_toward" % h[1])
+			await _view(rb, rc, 48.0, sun_yaw + 1.1)
+			await _snap("rays_%s_across" % h[1])
 	if "extra" in only:
 		seed(5)
 		Game.new_campaign()

@@ -6,7 +6,12 @@ girare: servono solo a rifare quei due file.
 
 ## Da dove vengono
 - **Corpo**: la figura di base e le sue varianti di [MakeHuman](https://github.com/makehumancommunity/makehuman) (materiali CC0, pubblico dominio).
-- **Movimenti**: le animazioni di [Mesh2Motion](https://github.com/Mesh2Motion/mesh2motion-app) (materiali CC0, pubblico dominio).
+- **Movimenti di persone vere**: camminata, corsa, fuga, attesa e caduta vengono dalle registrazioni della
+  [Carnegie Mellon University Motion Capture Database](http://mocap.cs.cmu.edu) (finanziata da NSF EIA-0196217), nella
+  versione BVH curata da Bruce Hahne: libere per ogni uso, anche in prodotti venduti; non si possono rivendere come dati.
+  Le legge `bvh.py`; `living.py` ne ricava un passo che si chiude su se stesso, l'attesa di chi sta in piedi, la caduta.
+- **Pose di partenza**: le animazioni di [Mesh2Motion](https://github.com/Mesh2Motion/mesh2motion-app) (materiali CC0, pubblico dominio): le guardie, il tiro con l'arco, la ricarica, alcune cadute.
+- **I colpi** sono costruiti come li dà un corpo (`Stage.work` in `living.py`, `Sets.body` in `moves.py`): il peso va indietro e poi avanti su piedi che tengono il terreno, girano prima le anche, poi il busto, la spalla, la mano e per ultima l'arma; gli occhi restano sul nemico; niente si ferma a metà strada.
 - Tutto il resto (vestiti, armature, elmi, capelli, barbe, mantelli) è ricavato dal corpo da `parts.py`; le armi e gli scudi sono in `scripts/battle/gear.gd`.
 
 ## Rifarli
@@ -16,7 +21,9 @@ git clone --depth 1 https://github.com/makehumancommunity/makehuman
 git clone --depth 1 https://github.com/Mesh2Motion/mesh2motion-app
 # le animazioni sono compresse: si aprono con Node (@gltf-transform/core, /extensions, /functions, meshoptimizer)
 node decode.mjs mesh2motion-app/static/assets/human clips
-# servono anche: python3 con numpy, scipy e bpy; gcc
+# le registrazioni (cinque file da un megabyte)
+mkdir -p cmu && for n in 143_32 16_35 104_37 139_02 90_18; do s=${n%_*}; curl -sSL -o cmu/$n.bvh https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/$(printf %03d $s)/$n.bvh; done
+# servono anche: python3 con numpy, scipy (1.13 o più) e bpy; gcc
 cd <repository>
 # 1. le parti
 python3 tools/men/make_men.py parts /tmp/men.bin       # due minuti
@@ -25,11 +32,12 @@ godot --headless --path . --script res://tools/pack_models.gd -- /tmp/men.bin re
 godot --headless --path . --script res://tools/men/check/export_figures.gd -- /tmp/figures
 python3 tools/men/envelope.py /tmp/figures             # scrive tools/men/envelope.npz
 # 3. i movimenti, tenuti fuori da quelle sagome
-MEN_CACHE=/tmp/mc python3 tools/men/make_men.py moves /tmp/moves.bin     # una decina di minuti con due processori
+MEN_CACHE=/tmp/mc python3 tools/men/make_men.py moves /tmp/moves.bin     # una ventina di minuti con due processori
 godot --headless --path . --script res://tools/men/pack_moves.gd -- /tmp/moves.bin res://assets/models/moves.res
 ```
 L'ordine conta: i movimenti si calcolano sulle sagome, le sagome sulle parti. Con `MEN_CACHE` (una cartella che
-esiste già) ogni modo di essere armato resta da parte: `make_men.py moves /tmp/moves.bin lancer,rider` rifà solo quelli.
+esiste già) ogni modo di essere armato resta da parte: `make_men.py moves /tmp/moves.bin lancer,rider` rifà solo quelli; e di
+ogni movimento che non è cambiato si riprende il conto già fatto (`clips/`): correggerne uno costa mezzo minuto.
 
 ## Che cosa fa ogni file
 | File | Che cosa fa |
@@ -37,6 +45,8 @@ esiste già) ogni modo di essere armato resta da parte: `make_men.py moves /tmp/
 | `body.py` | la figura di base: uomo o donna, in metri, i pugni chiusi, i pesi sulle ossa (`BONES`: 22 del corpo, arma, scudo, e quelle di gonna, mantello e fodero) |
 | `rig.py` | porta un'animazione sulle nostre ossa |
 | `moves.py` | i modi di essere armato (`SETS`) e le azioni (`SLOTS`): taglia, mescola e corregge le animazioni, con le mani portate sull'arma. Un movimento nuovo si aggiunge qui |
+| `bvh.py` | legge una registrazione e la porta sulle nostre ossa |
+| `living.py` | come si muove chi è vivo: un passo vero chiuso su se stesso (`cycle`, comincia quando il piede sinistro tocca terra), l'attesa vera posata su una guardia (`alive`, `take`), il corpo al lavoro dietro un colpo (`work`), chi è colpito (`spring`), quel che è pesante arriva dopo (`late`), una via morbida per più punti (`curve`) |
 | `parts.py` | pelle, vestiti, armature, elmi, capelli: ritagli del corpo gonfiati, lisciati e orlati |
 | `mesh.py`, `vis.c` | tagliare, lisciare, sfoltire, ombre nelle pieghe |
 | `make_men.py` | la tabella delle parti con i triangoli di ogni livello (vicino, medio, lontano, ritratti) e la scrittura dei due file |

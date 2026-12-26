@@ -63,6 +63,7 @@ func _build_world() -> void:
 	add_child(svc)
 	PixelArt.apply(svc)
 	svp = SubViewport.new()
+	svc.set_meta("rays_cell", 8.0)
 	Look.finish(svc, svp)
 	svp.handle_input_locally = false
 	svc.add_child(svp)

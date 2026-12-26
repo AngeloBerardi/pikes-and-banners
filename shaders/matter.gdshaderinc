@@ -1,8 +1,10 @@
 // What a figure is made of. Sculpt writes the material of each point in the alpha of its colour
 // (steps of 4/255 below 1.0, or below 0.5 for the colours that are final, as the captain's):
 // 0 plain (skin, eyes), 1 plate, 2 mail, 3 cloth, 4 leather, 5 wood, 6 hair; a horse's hide is 7, a tiger's 8.
-// Nothing here is a texture: rings, folds, grain and the sky mirrored in the steel are drawn on the
-// resting shape (`rp`, `rn`), so they stick to the man while he moves, and melt away with distance.
+// Rings, folds, grain and the sky mirrored in the steel are drawn on the resting shape (`rp`, `rn`), so they stick
+// to the man while he moves, and melt away with distance; the weave of the cloth, the grain of the leather and the
+// scratches and smudges of the steel come from the painted surfaces (paint.gdshaderinc), one read each.
+#include "res://shaders/paint.gdshaderinc"
 
 float matter_of(float a) {
 	if (a > 0.8 && a < 0.9) { return 7.0; }
@@ -35,7 +37,10 @@ vec3 matter_paint(vec3 c, float kind, vec3 rp, vec3 rn, float mirror, float dist
 		c *= mix(vec3(0.80, 0.77, 0.74), vec3(1.05, 1.07, 1.10), sky);
 		c *= 1.0 - horizon * 0.40;
 		c += vec3(0.30, 0.31, 0.33) * glint * (0.4 + dot(c, vec3(0.34)));
-		c *= 0.94 + 0.10 * mt_noise(q * 21.0) * near;
+		// used, not new: hammered, scratched, a little rust where nobody polishes
+		vec4 m = painted(P_STEEL, q * 1.9);
+		c *= mix(1.0, (0.30 + 1.40 * m.r) * (1.0 + 0.7 * (m.b - 0.5)), near);
+		c = mix(c, c * vec3(0.92, 0.74, 0.58), (1.0 - m.a) * 0.42 * near);
 	} else if (k == 2) {
 		// mail: rows of small rings, every other row shifted
 		vec2 g = q / vec2(0.030, 0.021);
@@ -50,12 +55,13 @@ vec3 matter_paint(vec3 c, float kind, vec3 rp, vec3 rn, float mirror, float dist
 		// cloth: long soft folds that open downward, a hint of weave, sun-bleached above
 		float fold = sin(q.x * 38.0 + sin(q.y * 7.0 + rp.z * 5.0) * 1.5);
 		c *= 1.0 + near * (smoothstep(0.45, 0.75, fold) * 0.09 - smoothstep(-0.45, -0.8, fold) * 0.14);
-		c *= 0.95 + 0.10 * mt_noise(q * vec2(9.0, 5.0));
-		vec2 w = fract(q / 0.012);
-		c *= 1.0 - fine * 0.06 * step(0.5, abs(step(0.5, w.x) - step(0.5, w.y)));
+		vec4 m = painted(P_CLOTH, q * 2.7);
+		c *= mix(1.0, 0.10 + 1.80 * m.r, near);
+		// sun and rain have been on it: paler on the shoulders, duller below
+		c *= 0.94 + 0.10 * smoothstep(0.7, 1.5, rp.y);
 	} else if (k == 4) {
-		float worn = mt_noise(q * 17.0);
-		c *= mix(1.0, 0.78 + 0.40 * worn, near);
+		vec4 m = painted(P_LEATHER, q * 3.1);
+		c *= mix(1.0, (0.20 + 1.60 * m.r) * (1.0 + 0.8 * (m.b - 0.5)), near);
 		c += c * 0.35 * smoothstep(0.5, 0.75, mirror) * near;
 	} else if (k == 5) {
 		float grain = mt_noise(vec2((rp.x + rp.z) * 95.0, (rp.y + rp.z * 0.6) * 7.0));

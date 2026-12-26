@@ -18,6 +18,7 @@ var _plot := 13.0                  # radius of the flat top the place stands on
 var _high := 5.0
 var _road: Array = []              # [Vector2, ...] from the gate to the foreground
 var _fires: Array = []
+var _by_day := 1.0           # a fire is little in the light of day
 var _spots: Array = []
 var life: VistaLife                # the people who move about it
 var _in := 1.0                      # 0..1, the eye coming in as you arrive
@@ -69,6 +70,8 @@ func _ready() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	add_child(vp)
 	var hour: float = spec.get("hour", 16.8)
+	_by_day = lerpf(0.4, 1.0, clampf(maxf((hour - 18.0) / 2.5, (7.0 - hour) / 1.5), 0.0, 1.0))
+	set_meta("rays_cell", 13.0)
 	var weather: String = spec.get("weather", "Sereno")
 	var env := Look.environment(weather, false, hour)
 	vp.add_child(env)
@@ -141,7 +144,7 @@ func _process(delta: float) -> void:
 	_in = minf(1.0, _in + minf(delta, 0.1) / 2.8)
 	_aim_camera(_t)
 	for f in _fires:
-		(f as OmniLight3D).light_energy = 1.2 + 0.35 * sin(_t * 11.0) + 0.2 * sin(_t * 23.0)
+		(f as OmniLight3D).light_energy = (1.2 + 0.35 * sin(_t * 11.0) + 0.2 * sin(_t * 23.0)) * _by_day
 
 func _aim_camera(t: float) -> void:
 	if cam == null:

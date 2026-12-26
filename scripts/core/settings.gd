@@ -9,6 +9,7 @@ var max_per_side := 400      # figures per side on the field (each figure may st
 var pixel_scale := 2         # size of the pixels of the optional pixel finish (1 = fine, 4 = chunky)
 var outline := true         # ink line around the figures (people and animals; scenery is never inked)
 var paint := true           # the paint finish: the frame rounded into brush strokes (shaders/grade.gdshader)
+var rays := true            # the sun seen in the air: shafts of light, rays across the picture (Rays)
 var pixel_art := false      # optional pixel finish over the open-air look (PixelArt)
 var shadows := true
 var lang := "it"
@@ -291,6 +292,7 @@ func load_cfg() -> void:
 	pixel_scale = int(c.get_value("video", "pixel_scale", pixel_scale))
 	outline = bool(c.get_value("video", "outline", outline))
 	paint = bool(c.get_value("video", "paint", paint))
+	rays = bool(c.get_value("video", "rays", rays))
 	pixel_art = bool(c.get_value("video", "pixel_art", pixel_art))
 	shadows = bool(c.get_value("video", "shadows", shadows))
 	lang = str(c.get_value("game", "lang", lang))
@@ -323,6 +325,7 @@ func save_cfg() -> void:
 	c.set_value("video", "pixel_scale", pixel_scale)
 	c.set_value("video", "outline", outline)
 	c.set_value("video", "paint", paint)
+	c.set_value("video", "rays", rays)
 	c.set_value("video", "pixel_art", pixel_art)
 	c.set_value("video", "shadows", shadows)
 	c.set_value("game", "lang", lang)

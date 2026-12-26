@@ -8,6 +8,7 @@ render_mode ambient_light_disabled, specular_disabled, cull_disabled;
 // 6 rubble stone, 7 straw, 8 dark opening, 9 plaster without windows, 10 cobbles, 11 half-timbered
 // plaster with windows, 12 a lamp or a lit window.
 #include "res://shaders/noise.gdshaderinc"
+#include "res://shaders/paint.gdshaderinc"
 uniform float detail = 1.0;
 uniform vec3 shutter : source_color = vec3(0.28, 0.36, 0.24);
 global uniform float night;
@@ -36,44 +37,48 @@ void fragment() {
 	float glow = 0.0;
 	float dusk = smoothstep(0.02, 0.4, night);
 	bool walled = k == 1 || k == 3 || k == 5 || k == 6 || k == 9 || k == 11;
+	// which painted surface this is, and how large its tile lies on the wall
+	float tile = -1.0;
+	float span = 3.3;
+	if (k == 1) { tile = P_ASHLAR; }
+	else if (k == 2) { tile = P_TILES; span = 2.2; }
+	else if (k == 3 || k == 9 || k == 11) { tile = P_PLASTER; span = 3.6; }
+	else if (k == 4) { tile = P_PLANKS; span = 2.1; }
+	else if (k == 5) { tile = P_BRICK; span = 1.9; }
+	else if (k == 6) { tile = P_RUBBLE; }
+	else if (k == 7) { tile = P_THATCH; span = 2.2; }
+	else if (k == 10) { tile = P_COBBLES; span = 2.2; }
+	// no two walls begin their courses at the same stone
+	vec2 tuv = uv / span + floor(vec2(n_hash(face.zw + 3.1), 0.0) * 16.0) / 16.0;
+	vec2 tdx = dFdx(uv);
+	vec2 tdy = dFdy(uv);
+	// a shade sharper than the screen asks: a brush keeps its edge far away
+	vec4 m = painted_grad(max(tile, 0.0), tuv, tdx / span * 0.62, tdy / span * 0.62);
+	// stones and tiles a few pixels wide would only flicker: far away they melt into one another
+	float speck = smoothstep(0.022, 0.07, max(length(tdx), length(tdy)) / span);
+	m.a = mix(m.a, 0.5, speck * 0.75);
+	m.r = mix(m.r, 0.5, speck * 0.35);
+	vec3 tilt = vec3(0.0);
+	if (tile < -0.5) { m = vec4(0.5); }
 	if (near > 0.01) {
+		vec3 made = c * m.r * 2.0 * (0.82 + 0.36 * m.a);
 		if (k == 1 || k == 5) {
-			// stone blocks or bricks in courses, alternate joints: each block has its own tone, a
-			// sunlit upper edge and a shaded foot, some are chipped or left rough
-			vec2 sz = k == 1 ? vec2(0.62, 0.3) : vec2(0.24, 0.09);
-			float row = floor(uv.y / sz.y);
-			vec2 g = vec2(uv.x / sz.x + mod(row, 2.0) * 0.5 + n_hash(vec2(row, 3.0)) * 0.22, uv.y / sz.y);
-			vec2 id = floor(g);
-			vec2 f = fract(g);
-			float h1 = n_hash(id);
-			float h2 = n_hash(id + 17.0);
-			float mortar = max(line(f.x, 0.05), line(f.y, 0.09));
-			vec3 stone = c * (0.84 + 0.28 * h1) * mix(vec3(1.05, 1.0, 0.92), vec3(0.93, 0.98, 1.06), h2);
-			stone *= 1.0 + near * (smoothstep(0.72, 0.86, f.y) * 0.12 - smoothstep(0.30, 0.12, f.y) * 0.14 - smoothstep(0.26, 0.08, f.x) * 0.06);
-			stone *= 0.94 + 0.12 * vnoise(uv * 6.0 + h1 * 40.0);
-			c = mix(stone, c * 0.66, mortar * near);
-			// broad stains and a little green in the old courses
-			c *= 0.88 + 0.22 * vnoise(uv * 0.35);
-			c = mix(c, vec3(0.42, 0.50, 0.22), smoothstep(0.64, 0.82, vnoise(uv * vec2(0.5, 0.9) + 7.0)) * smoothstep(3.0, 0.4, lpos.y) * 0.6);
+			// each block has its own cast, warm or cold; broad stains and a little green in the old courses
+			made *= mix(vec3(1.07, 1.0, 0.90), vec3(0.92, 0.98, 1.07), m.a);
+			made *= 0.88 + 0.22 * vnoise(uv * 0.35);
+			made = mix(made, vec3(0.42, 0.50, 0.22) * (0.5 + m.r), smoothstep(0.64, 0.82, vnoise(uv * vec2(0.5, 0.9) + 7.0)) * smoothstep(3.0, 0.4, lpos.y) * 0.6);
+			c = mix(c, made, near);
 		} else if (k == 2) {
-			// curved terracotta tiles in columns, a shadow under each course, a little moss
-			float colw = 0.2;
-			float cu = fract(uv.x / colw);
-			float course = fract(uv.y / 0.32);
-			// the round lip of each tile bites into the course below
-			float lip = 0.16 * (1.0 - pow(abs(cu * 2.0 - 1.0), 2.0));
-			float row = floor(uv.y / 0.32 + lip);
-			course = fract(uv.y / 0.32 + lip);
-			float shade = 0.66 + 0.42 * sin(cu * 3.1416);
-			shade *= mix(0.62, 1.0, smoothstep(0.0, 0.16, course)) * mix(1.0, 1.10, smoothstep(0.7, 0.95, course));
-			float tile = n_hash(vec2(floor(uv.x / colw), row));
-			vec3 clay = mix(vec3(0.90, 0.88, 0.88), vec3(1.20, 1.10, 0.96), tile);
-			clay = tile > 0.93 ? vec3(0.62, 0.60, 0.62) : clay;
-			c *= mix(vec3(1.0), shade * clay, near);
-			c = mix(c, vec3(0.32, 0.36, 0.2), smoothstep(0.62, 0.8, vnoise(uv * 0.9)) * 0.35 * near);
+			// curved terracotta tiles in columns; some are old and grey, some new; a little moss
+			made *= mix(vec3(0.90, 0.92, 0.95), vec3(1.16, 1.05, 0.92), m.a);
+			made = mix(made, vec3(0.58, 0.55, 0.56) * m.r * 1.3, step(0.95, m.a) * 0.8);
+			made = mix(made, vec3(0.32, 0.36, 0.2) * (0.4 + m.r), smoothstep(0.62, 0.8, vnoise(uv * 0.9)) * 0.45);
+			made *= 0.93 + 0.14 * vnoise(uv * 0.4 + face.zw);
+			c = mix(c, made, near);
 		} else if (k == 3 || k == 9 || k == 11) {
 			// limewash: a few broad tones, rain stains running down from the eaves, damp rising
 			// from the ground, a darker plinth, and rows of windows with shutters and sills
+			c *= mix(1.0, 0.36 + 1.28 * m.r, near);
 			c *= 0.95 + 0.08 * smoothstep(0.35, 0.65, vnoise(uv * 0.9));
 			float streak = smoothstep(0.58, 0.72, vnoise(vec2(uv.x * 2.2, uv.y * 0.18 + 3.0)));
 			float from_top = smoothstep(face.w - 2.4, face.w - 0.1, uv.y);
@@ -84,11 +89,10 @@ void fragment() {
 			if (k != 11) {
 				// where the render has fallen the bricks show, and dressed stones bind the corners
 				float bare = smoothstep(0.73, 0.75, vnoise(uv * vec2(1.1, 1.5) + face.zw * 3.0)) * step(0.55, n_hash(face.zw + 2.0));
-				float brow = floor(uv.y / 0.085);
-				vec2 bf = fract(vec2(uv.x / 0.22 + mod(brow, 2.0) * 0.5, uv.y / 0.085));
-				vec3 brick = vec3(0.60, 0.31, 0.21) * (0.8 + 0.4 * n_hash(vec2(floor(uv.x / 0.22 + mod(brow, 2.0) * 0.5), brow)));
-				brick = mix(brick, vec3(0.62, 0.54, 0.44), max(line(bf.x, 0.08), line(bf.y, 0.16)));
+				vec4 bm = painted_grad(P_BRICK, uv / 1.9, tdx * 0.35, tdy * 0.35);
+				vec3 brick = vec3(0.60, 0.31, 0.21) * bm.r * 2.0 * mix(vec3(1.06, 1.0, 0.92), vec3(0.92, 0.96, 1.05), bm.a);
 				c = mix(c, brick, bare * near);
+				m = mix(m, bm, bare);
 				float qrow = floor(uv.y / 0.26);
 				float reach = 0.13 + 0.09 * mod(qrow, 2.0);
 				float qx = min(uv.x, face.z - uv.x);
@@ -154,20 +158,16 @@ void fragment() {
 					c = mix(c, vec3(0.85, 0.82, 0.76), sill * near);
 				}
 			}
-		} else if (k == 4) {
-			float pl = fract(uv.x / 0.22);
-			c *= mix(1.0, (0.84 + 0.2 * n_hash(vec2(floor(uv.x / 0.22), 0.0))) * (1.0 - line(pl, 0.06) * 0.4) * (0.94 + 0.06 * vnoise(vec2(uv.x * 3.0, uv.y * 0.4))), near);
-		} else if (k == 6) {
-			vec2 cl = cells(uv * 2.6);
-			c *= mix(1.0, (0.8 + 0.28 * cl.y) * mix(0.66, 1.0, smoothstep(0.05, 0.25, cl.x)), near);
-			c = mix(c, vec3(0.28, 0.36, 0.16), smoothstep(0.66, 0.8, vnoise(uv * 0.8 + 3.0)) * 0.5 * near);
-		} else if (k == 7) {
-			c *= mix(1.0, 0.82 + 0.24 * vnoise(vec2(uv.x * 9.0, uv.y * 1.2)), near);
+		} else if (k == 4 || k == 6 || k == 7) {
+			made *= mix(vec3(1.05, 1.0, 0.94), vec3(0.94, 0.98, 1.05), m.a);
+			if (k == 6) {
+				made = mix(made, vec3(0.28, 0.36, 0.16) * (0.5 + m.r), smoothstep(0.66, 0.8, vnoise(uv * 0.8 + 3.0)) * 0.55);
+			}
+			c = mix(c, made, near);
 		} else if (k == 8) {
 			c = vec3(0.06, 0.05, 0.05);
 		} else if (k == 10) {
-			vec2 cl = cells(uv * 3.0);
-			c *= mix(1.0, (0.85 + 0.2 * cl.y) * mix(0.6, 1.0, smoothstep(0.05, 0.2, cl.x)), near);
+			c = mix(c, made * mix(vec3(1.06, 1.0, 0.92), vec3(0.92, 0.98, 1.06), m.a), near);
 		}
 	}
 	if (k == 12) {
@@ -184,6 +184,13 @@ void fragment() {
 		glow *= 1.0 - ivy;
 		// the shade under the eaves, and where the wall meets the ground
 		c *= 1.0 - 0.26 * smoothstep(0.34, 0.0, face.w - uv.y) * near - 0.22 * smoothstep(0.28, 0.0, uv.y) * near;
+	}
+	// the relief: every edge that looks at the sun takes its light
+	if (tile > -0.5 && near > 0.01) {
+		tilt = paint_tilt(m, NORMAL, tdx, tdy, dFdx(VERTEX), dFdy(VERTEX));
+		vec3 sun_v = (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz;
+		c *= 1.0 + near * 1.15 * paint_light(tilt, sun_v);
+		NORMAL = normalize(NORMAL + tilt * 0.55 * near);
 	}
 	// weathering: darker and mossier low on every wall, warmer at the top
 	c *= 0.82 + 0.18 * clamp(lpos.y * 0.3, 0.0, 1.0);

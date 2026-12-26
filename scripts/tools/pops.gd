@@ -4,7 +4,7 @@ extends Node
 ## picture to the next beside the way he has gone is a leap, and a foot on the ground that travels is a slip.
 ##   godot --headless --path . --fixed-fps 30 -- --pops [--secs=70] [--runs=2] [--seed=1]
 
-const BONES := [5, 9, 13, 16, 20]
+const BONES := [5, 9, 13, 17, 21]      # the ball of the foot, not the ankle: the ankle goes over it while it stands
 const NAMES := ["testa", "mano s", "mano d", "piede s", "piede d"]
 const EVERY := 3
 const LEAP := 0.35
@@ -112,7 +112,12 @@ func _look(view: BattleView, sim: BattleSim) -> void:
 			if st < 10 and c.g > 0.3 and c.b < 0.01:
 				var least := 9.0
 				for low: int in [3, 4]:
+					if now[low].y > 0.06 * BattleView.S:
+						continue        # in the air (who runs flies between one foot and the other)
 					least = minf(least, Vector2(now[low].x + at.x - was[0][low].x - was[1].x, now[low].z + at.z - was[0][low].z - was[1].z).length() * 30.0)
+				if least > 8.9:
+					last[i] = [now, at, c]
+					continue
 				var pace := "passo" if c.g < 1.05 else ("corsa" if c.a < 12.0 else "fuga")
 				var sl: Array = slips.get(pace, [0.0, 0, 0.0])
 				slips[pace] = [sl[0] + least, sl[1] + 1, sl[2] + Vector2(at.x - was[1].x, at.z - was[1].z).length() * 30.0]
@@ -165,7 +170,7 @@ func _pose(st: int, c: Color, id: float, foot: float) -> Array:
 	for k in 4:
 		var u := t * own / absf(img.get_pixel(slots[k], st).a) + id * 7.0
 		if foot >= 0.0 and slots[k] in [2, 3, 11]:
-			u = foot + (0.9 if slots[k] == 11 and st < 10 else 0.0)
+			u = foot
 		us.append(u)
 		if slots[k] in [2, 3, 11] and ws[k] > 0.5 * loco:
 			hip = k

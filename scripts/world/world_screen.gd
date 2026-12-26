@@ -299,6 +299,7 @@ func _build_world() -> void:
 	add_child(svc)
 	PixelArt.apply(svc)
 	var vp := SubViewport.new()
+	svc.set_meta("rays_cell", 40.0)
 	Look.finish(svc, vp)
 	svc.add_child(vp)
 	world3d = Node3D.new()
