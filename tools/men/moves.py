@@ -14,6 +14,7 @@ def basis(y,fwd):
     if np.linalg.norm(z)<1e-4: z=np.cross(RT,y)
     z=nrm(z); return np.stack([np.cross(y,z),y,z],1)
 def ss(a,b,x): t=np.clip((np.asarray(x,float)-a)/(b-a),0,1); return t*t*(3-2*t)
+from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 class Mo:
     """local turns of the 22 bones and the way of the hips"""
     def __init__(s,q,root,fps=30.): s.q=q; s.root=root; s.fps=fps
@@ -25,9 +26,17 @@ class Mo:
     def loop(s,secs=None,F=None,phase=0.):
         """a closed loop of F frames (the last not repeated)"""
         F=F or max(2,int(round((secs or s.dur)*24))); return s.at(((np.arange(F)/F+phase)%1.)*s.dur)
-    def warp(s,marks,F):
-        """marks: [(progress, seconds)...]"""
-        u=np.linspace(0,1,F); return s.at(np.interp(u,[m[0] for m in marks],[m[1] for m in marks]))
+    fk=None
+    def warp(s,marks,F,brisk=.36):
+        """marks: [(progress, seconds)...]; brisk: metres a hand may go from one frame to the next"""
+        from scipy.interpolate import PchipInterpolator
+        N=F*12; u=np.linspace(0,1,N); t=PchipInterpolator([m[0] for m in marks],[m[1] for m in marks])(u) if len(marks)>2 else np.interp(u,[m[0] for m in marks],[m[1] for m in marks])
+        if Mo.fk is not None and brisk:
+            # no hand is quicker than a hand can be: the time it takes is borrowed from where he hardly moves
+            p=Mo.fk(s.at(t))[1]; v=np.max([np.linalg.norm(np.gradient(p[:,BI[b]],axis=0),axis=1) for b in('hand_r','hand_l')],0)*12; w=np.ones(N)
+            for _ in range(12): w=np.maximum(w,v/brisk*(w.sum()/N)); w=gaussian_filter1d(w,5,mode='nearest')
+            c=np.r_[0,np.cumsum((w[1:]+w[:-1])/2)]; c/=c[-1]; t=np.interp(np.linspace(0,1,N),c,t)
+        a=s.at(t); q=gaussian_filter1d(a.q,7,axis=0,mode='nearest'); a=Mo(q/np.linalg.norm(q,axis=-1,keepdims=True),gaussian_filter1d(a.root,7,axis=0,mode='nearest'),s.fps); k=np.round(np.linspace(0,N-1,F)).astype(int); return Mo(a.q[k],a.root[k],s.fps)
     def mix(s,o,w,bones=None,root=None):
         """toward o by w (a number or one per frame) on the named bones"""
         w=np.broadcast_to(np.asarray(w,float),(s.F,)); o=o if o.F==s.F else Mo(np.repeat(o.q[:1],s.F,0),np.repeat(o.root[:1],s.F,0)) if o.F==1 else o.at(np.linspace(0,o.dur,s.F))
@@ -46,7 +55,7 @@ LEGS=[b for b in B.BONES[:22] if b.split('_')[0] in('thigh','calf','foot','ball'
 class Clip:
     def __init__(s,D,p,W,secs,loop): s.D,s.p,s.W,s.secs,s.loop=D,p,W,secs,loop
 class Maker:
-    def __init__(s,rig): s.r=rig; s.g={m:rig.grip(m) for m in 'lr'}; s.cache={}; s.cl=C.Clear(rig); s.hang=None; s.horse=False; s.kit='sword'; s._far=None; s._sh=None; s.told=[]
+    def __init__(s,rig): s.r=rig; s.g={m:rig.grip(m) for m in 'lr'}; s.cache={}; s.cl=C.Clear(rig); s.hang=None; s.horse=False; s.kit='sword'; s._far=None; s._sh=None; s._bl=None; s.told=[]; Mo.fk=staticmethod(s.fk)
     def clip(s,name):
         if name not in s.cache:
             D,p=s.r.play(name); L=np.zeros_like(D)
@@ -63,6 +72,13 @@ class Maker:
             if b==0: D[:,0]=l
             else: D[:,b]=D[:,q]@l; p[:,b]=p[:,q]+np.einsum('fij,j->fi',D[:,q],s.r.pos[b]-s.r.pos[q])
         return D,p
+    def backbone(s,m,loop,most=42.):
+        """the trunk turns on the hips as far as a back can"""
+        D,_=s.fk(m); N=np.einsum('fji,fjk->fik',D[:,0],D[:,BI['spine_03']]); t=np.abs(np.degrees(np.arctan2(N[:,0,2],N[:,2,2]))); w=np.clip(1-most/np.maximum(t,1),0,1)
+        if w.max()<.02: return m
+        w=gaussian_filter1d(maximum_filter1d(w,3,mode='wrap' if loop else 'nearest'),1.2,mode='wrap' if loop else 'nearest'); q=m.q.copy()
+        for b in('spine_01','spine_02','spine_03'): r=Ro.from_quat(q[:,BI[b]]).as_rotvec(); q[:,BI[b]]=Ro.from_rotvec(r*(1-w)[:,None]).as_quat()
+        return Mo(q,m.root.copy(),m.fps)
     def sole(s,D,p):
         """lowest point of the feet in each frame"""
         y=[]
@@ -121,17 +137,18 @@ class Sets(Maker):
             else:
                 way=s.held(D,p,'r',{'sword':18.,'rider':18.}.get(s.kit,0.))[0]
                 if s.kit in('gun','horsegun'): way=np.stack([basis(x[:,1],[0,-1,0]) for x in way])
-        o=s.cl.run(D,p,loop,(pts,way) if way is not None else None,None if loose else s._far,s.kit in SHIELDED and not loose,s.horse,free,main=main,skirt=cloth,ground=not s.horse,lie=lie); s._sh=o.get('shield')
+        o=s.cl.run(D,p,loop,(pts,way) if way is not None else None,None if loose else s._far,s.kit in SHIELDED and not loose,s.horse,free,main=main,skirt=cloth,ground=not s.horse,lie=lie); s._sh=o.get('shield'); s._bl=o.get('blade') if lie is not None and main=='r' else None
     # each carried thing: (F,3,3), (F,3) where its GRIP goes
     def held(s,D,p,m,tilt=18.,roll=0.):
         g,a,d,n=s.fist(D,p,m); t=np.radians(tilt); F=len(D)
+        if m=='r' and s._bl is not None and len(s._bl)==F: return s._bl,g
         return np.stack([basis(a[f]*np.cos(t)+d[f]*np.sin(t),d[f]) for f in range(F)]),g
     def shield(s,D,p):
         if s._sh is not None and len(s._sh[0])==len(D): return s._sh
         return s.cl.strap(D,p)[:2]
     def give(s,m,secs,loop,carry,fix=None,ground='clip',free='',flat=False,loose=False):
         """free: the hands that must stay just where they are; flat: he falls, lies or sits; loose: his hands are empty"""
-        D,p=s.fk(m); s._far=None; s._sh=None; lie=None; down=flat and not s.horse
+        m=s.backbone(m,loop); D,p=s.fk(m); s._far=None; s._sh=None; s._bl=None; lie=None; down=flat and not s.horse
         assert s.cl.kit==s.kit,'the outlines of another'
         if ground=='clip': s.ground(D,p)
         elif ground=='each': s.ground(D,p,True)
@@ -145,7 +162,7 @@ class Sets(Maker):
         s._cloth=cloth; W=carry(D,p); W=W+sk+s.hang.cloak(D,p,loop,s.horse,down,sk)+s.hang.side(D,p,loop,s.horse,down,cloth); s.told.append((s.kit,left)); return Clip(D,p,W,secs,loop)
     def again(s,q,carry,fix):
         """a movement made for another weapon, with this one in his hands"""
-        D,p=q.D.copy(),q.p.copy(); s._far=None; s._sh=None
+        D,p=q.D.copy(),q.p.copy(); s._far=None; s._sh=None; s._bl=None
         if fix: fix(D,p)
         sk=s.hang.skirt(D,p,q.loop,s.horse); cloth=s.hang.cloth(D,p,sk); s.cleared(D,p,q.loop,'',cloth); return Clip(D,p,carry(D,p)+sk+s.hang.cloak(D,p,q.loop,s.horse,False,sk)+s.hang.side(D,p,q.loop,s.horse,False,cloth),q.secs,q.loop)
     def sprawl(s,D,p,lie):
@@ -223,7 +240,7 @@ class Sets(Maker):
         wk=wk.mix(gd,.75,[b for b in ARMS if b.endswith('_l')]); o['walk']=s.give(wk,.88,True,carry(),shoulder)
         rn=s.run().mix(gd,.85,[b for b in ARMS if b.endswith('_l')])
         def aloft(D,p):
-            sw=np.sin(np.arange(len(D))/len(D)*2*np.pi); at=p[:,BI['spine_03']]+np.stack([.36+0*sw,-.05+.03*np.abs(sw),-.02-.09*sw],1); s.reach(D,p,'r',at,[.12,.90,.10],pole=[.8,-.6,.5],hold=2)
+            sw=np.sin(np.arange(len(D))/len(D)*2*np.pi); at=p[:,BI['spine_03']]+np.stack([.30+0*sw,-.20+.02*np.abs(sw),-.22-.07*sw],1); s.reach(D,p,'r',at,[.16,.86,.48],pole=[.8,-.8,.4],hold=2)
         o['run']=s.give(rn,.70,True,carry(),aloft)
         L=[b for b in ARMS if b.endswith('_l')]; F=30; u=np.linspace(0,1,F); g1=Mo(np.repeat(gd.q[:1],F,0),np.repeat(gd.root[:1],F,0)); keep=1-ss(.0,.16,u)*(1-ss(.62,1.,u))
         a=s.clip('one-hand-slash-combo').warp([(0,.10),(.18,.22),(.32,.46),(.55,.80),(1,1.45)],F); a=a.mix(g1,.7,L).mix(g1,.35,LEGS); opn=ss(.12,.32,u)*(1-ss(.62,.95,u))
@@ -281,11 +298,11 @@ class Sets(Maker):
         return fix
     def pike(s):
         s.arm_with('pike')
-        carry=lambda D,p:[s.held(D,p,'r',0)]*4; o=s.common(carry); hold=s.shaft(.62); F=40; base=s.clip('spear-thrust').loop(F=2); gd=s.still(base,F).mix(s.clip('idle-a').loop(F=F),.25)
+        carry=lambda D,p:[s.held(D,p,'r',0)]*4; o=s.common(carry); hold=s.shaft(.44); F=40; base=s.clip('spear-thrust').loop(F=2); gd=s.still(base,F).mix(s.clip('idle-a').loop(F=F),.25)
         AX=np.array([-.13,.035,-1.]); at=lambda p,dy=0.,dz=0.:s.chest(p,.29,-.19+dy,.07+dz)
         o['ready']=s.give(gd,2.6,True,carry,lambda D,p:hold(D,p,at(p,.010*s.beat(len(D))[0]),AX))
         o['ease']=s.give(s.clip('idle-subtle').loop(F=F),3.2,True,carry,lambda D,p:s.reach(D,p,'r',np.array([.33,1.18,-.22])+[p[0,0,0],0,p[0,0,2]],[.01,1,-.01],pole=[.8,-.6,.4],hold=2))
-        o['walk']=s.give(s.walk(),.88,True,carry,lambda D,p:hold(D,p,s.chest(p,.15,-.02,-.22),[-.05,1,.09],far=-.36,pr=(.9,-.5,.2),pl=(-.8,-.6,-.1)))
+        o['walk']=s.give(s.walk(),.88,True,carry,lambda D,p:hold(D,p,s.chest(p,.12,-.04,-.29),[-.05,1,.07],far=-.32,pr=(.9,-.6,.2),pl=(-.9,-.5,.2)))
         o['run']=s.give(s.clip('polearm-run').loop(F=18),.70,True,carry,lambda D,p:hold(D,p,s.chest(p,.26,-.30,-.06),[-.14,.66,-.72],far=.42))
         F=30; u=np.linspace(0,1,F); a=s.clip('spear-thrust').warp([(0,.0),(.16,.27),(.31,.53),(.45,.60),(1,1.33)],F); th=ss(.02,.17,u)*(1-ss(.18,.31,u)); hi=ss(.17,.31,u)*(1-ss(.50,.95,u))
         way=s.keys(F,[(0,(.29,-.19,.07)),(.17,(.32,-.16,.24)),(.31,(.24,-.06,-.28)),(.44,(.24,-.07,-.24)),(1,(.29,-.19,.07))])

@@ -421,7 +421,7 @@ static func still(src: ArrayMesh, slot := Slot.EASE, u := 0.0, bones: Array[Tran
 		if U[i].x < 1.5:
 			continue
 		if bones.is_empty():
-			bones = pose(int(U[i].x - 1.5), slot, u)
+			bones = pose(int(U[i].x - 1.5) % 16, slot, u)
 		var pair := int(R[i].x + 0.1)
 		var lift := floorf(R[i].y + 0.0005)
 		var w := clampf(R[i].y - lift, 0.0, 1.0)

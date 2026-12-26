@@ -542,6 +542,16 @@ func _looks() -> void:
 	Figures.level = 0
 	check(bare.is_empty(), "men: every kind has a body and arms (%s)" % [bare])
 	check(heavy.is_empty(), "men: the farther, the lighter (%s)" % [heavy])
+	# phones cannot read the movements back from the texture: they are read from the file
+	var stored := MovesData.read()
+	check(stored != null and stored.get_data() == (load(MovesData.FILE) as ImageTexture).get_image().get_data(), "men: the movements read from the file are those of the texture")
+	stored = MovesData.read(Gait.FILE)
+	check(stored != null and stored.get_data() == (load(Gait.FILE) as ImageTexture).get_image().get_data(), "beasts: the movements read from the file are those of the texture")
+	var trot := Gait.of("horse")
+	check(trot[0] > 1.0 and trot[1] > trot[0] and trot[2] > trot[1], "beasts: a trot is longer than a walk, a gallop than a trot")
+	for kind: String in ["", "horse", "elephant"]:
+		var st := Gait.of(kind)
+		check(Gait.pace(0.0, st, 0.0) == 0.0 and Gait.pace(3.0, st, 1.0) > 0.3, "gait: who stands stands, who goes goes (%s)" % kind)
 	var lost: Array = []
 	for st: String in Men.SETS:
 		for slot in 16:

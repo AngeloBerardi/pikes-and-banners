@@ -8,9 +8,8 @@ Needs the `bpy` package. Run, then pack for Godot:
 
 A beast is told by its silhouette: `top`, `belly` and `wide` give the back line, the belly line and
 the half width at seven stations from the rump (z = +L) to the chest (z = -L); then the legs, the
-neck, the head. The game's axes: Y up, it faces -Z. Limbs as for the horse: 1 fore left, 2 fore
-right, 3 hind left, 4 hind right, 5 neck and head, 6 tail, 7 body. The pivots of hips and neck go
-in the header; beast_anim in shaders/soldier_anim.gdshaderinc reads them from UV.
+neck, the head. The game's axes: Y up, it faces -Z. Which bones move each point: tools/beasts/rig.py;
+how they move: tools/beasts/gaits.py (shaders/beasts.gdshaderinc plays it).
 Alpha: the hairy material of shaders/matter.gdshaderinc in the final colours (below one half).
 """
 import json
@@ -20,6 +19,7 @@ import struct
 import sys
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
+from beasts import rig as bones  # noqa: E402
 from make_horse import Mesh, add, catmull, mul, norm, raw, smooth, sub, weld  # noqa: E402
 
 FUR = 0.502 - 6 * 4 / 255.0
@@ -136,16 +136,18 @@ def leg(o, front, side):
         back = 0.0 if front else 0.10 * h * 0.5
         return [(x * .92, h * 1.12, z, r * 1.75, r * 2.3), (x, h * .82, z, r * 1.42, r * 1.62), (x, h * .5, z + back, r * 1.12, r * 1.16),
                 (x, h * .25, z + back * .5, r * .98, r * 1.0), (x, h * .10, z, r * 1.10, r * 1.14), (x, .0, z, r * 1.16, r * 1.22)]
+    # the sole of a paw lies flat
+    sole = [(x, 0.0, (fz if front else hz) - (.045 if front else .035) * h, r * 1.55 * fat, r * 1.95 * fat)] if paw else []
     if front:
         z = fz
         return [(x * .80, h * 1.18, z + .02 * h, r * 3.0 * fat, r * 4.8 * fat), (x * .96, h * .92, z + .02 * h, r * 2.7 * fat, r * 3.7 * fat), (x, h * .74, z + .01 * h, r * 1.75 * fat, r * 2.15 * fat),
                 (x, h * .58, z, r * 1.22 * fat, r * 1.35 * fat), (x, h * .50, z - .008 * h, r * 1.34 * fat, r * 1.45 * fat), (x, h * .40, z, r * 1.0 * fat, r * 1.08 * fat), (x, h * .25, z, r * .92 * fat, r * .98 * fat),
-                (x, h * .165, z, r * 1.22 * fat, r * 1.30 * fat), (x, h * .09, z - .02 * h, r * (1.5 if paw else 1.0) * fat, r * (1.7 if paw else 1.05) * fat), (x, h * .035, z - .04 * h, r * (1.7 if paw else 1.15) * fat, r * (2.1 if paw else 1.2) * fat)]
+                (x, h * .165, z, r * 1.22 * fat, r * 1.30 * fat), (x, h * .09, z - .02 * h, r * (1.5 if paw else 1.0) * fat, r * (1.7 if paw else 1.05) * fat), (x, h * .035, z - .04 * h, r * (1.7 if paw else 1.15) * fat, r * (2.1 if paw else 1.2) * fat)] + sole
     z = hz
     k = .10 * h
     return [(x * .62, h * 1.22, z - .02 * h, r * 3.2 * fat, r * 5.2 * fat), (x * .94, h * 1.0, z - .02 * h, r * 3.4 * fat, r * 5.6 * fat), (x, h * .80, z - .03 * h, r * 2.5 * fat, r * 3.7 * fat),
             (x, h * .63, z + k * .55, r * 1.4 * fat, r * 1.95 * fat), (x, h * .52, z + k * 1.15, r * 1.15 * fat, r * 1.6 * fat), (x, h * .43, z + k * .95, r * 1.0 * fat, r * 1.2 * fat), (x, h * .27, z + k * .5, r * .95 * fat, r * 1.0 * fat),
-            (x, h * .165, z + k * .2, r * 1.25 * fat, r * 1.32 * fat), (x, h * .09, z - .01 * h, r * (1.5 if paw else 1.0) * fat, r * (1.7 if paw else 1.05) * fat), (x, h * .035, z - .03 * h, r * (1.7 if paw else 1.15) * fat, r * (2.1 if paw else 1.2) * fat)]
+            (x, h * .165, z + k * .2, r * 1.25 * fat, r * 1.32 * fat), (x, h * .09, z - .01 * h, r * (1.5 if paw else 1.0) * fat, r * (1.7 if paw else 1.05) * fat), (x, h * .035, z - .03 * h, r * (1.7 if paw else 1.15) * fat, r * (2.1 if paw else 1.2) * fat)] + sole
 
 
 def tube(m, pts, seg=6, per=2):
@@ -192,7 +194,7 @@ def skin(o, seg):
             m.ball((math.copysign(math.cos(a), math.cos(u)) * w, cy + math.sin(a) * hh, z), (.052, .05, .056), 7, 5)
         m.ball((0, .835, -.45), (.075, .05, .07), 8, 5)
     if o.get("dewlap"):
-        m.loft([(0, 1.52, -1.20, .035, .06), (0, 1.40, -1.18, .035, .05), (0, 1.29, -1.15, .015, .02)], 8, 2)
+        m.loft([(0, 1.67, -1.15, .055, .08), (0, 1.52, -1.18, .040, .065), (0, 1.40, -1.18, .035, .05), (0, 1.29, -1.15, .015, .02)], 8, 2)
     if o.get("beard") == 1:
         m.loft([(0, .80, -.60, .022, .03), (0, .72, -.60, .018, .022), (0, .655, -.585, .006, .008)], 8, 2)
     if o.get("beard") == 2:
@@ -214,36 +216,6 @@ def skin(o, seg):
     if o.get("crest"):
         m.loft([(0, .74, .25, .030, .04), (0, .80, -.10, .035, .06), (0, .85, -.34, .040, .07), (0, .74, -.58, .030, .05)], 8, 3)
     return m
-
-
-def region(o, p):
-    """which limb a point of the welded skin belongs to, with its weights"""
-    x, y, z = p
-    h = o["hip"]
-    fz, hz = joints(o)
-    n0 = o["neck"][0]
-    # neck and head
-    if z < n0[1] and (z < -o["L"] * 1.02 or y > (n0[0] - n0[3] * .55)):
-        w = smooth(n0[1] + .02, o["neck"][-1][1] if len(o["neck"]) > 2 else o["head"][0][1] + .02, z)
-        return (5, w, 0.0, 0.0)
-    for front in (True, False):
-        zc = fz if front else hz
-        k = 0.0
-        if not front and not o.get("column"):
-            k = .10 * h * (smooth(.80, .55, y / h) - smooth(.45, .10, y / h))
-        reach = o["leg"] * (5.6 if y > h * .7 else 3.0)
-        if abs(z - zc - k) < reach and y < h * 1.10 and abs(x) > o["fx"] * .25:
-            side = -1 if x < 0 else 1
-            w1 = smooth(h * 1.06, h * .74, y)
-            if y > h * .7:
-                w1 *= smooth(o["fx"] * .30, o["fx"] * .95, abs(x))
-            w2 = smooth(h * .56, h * .44, y)
-            w3 = smooth(h * .20, h * .13, y)
-            limb = (1 if side < 0 else 2) if front else (3 if side < 0 else 4)
-            return (limb, w1, w2, w3)
-    if z > o["L"] * 1.03:
-        return (6, smooth(o["L"], o["L"] * 1.45, z), 0.0, 0.0)
-    return (7, 0.0, 0.0, 0.0)
 
 
 def painter(o):
@@ -329,11 +301,11 @@ def extras(o, detail):
         for s in (-1, 1):
             e = Mesh()
             e.ball((s * ex, ey, ez), (k * .8, k, k * 1.15), 8, 5)
-            out.append((e, lambda p, n: (.045, .03, .025, BONE), 5))
+            out.append((e, lambda p, n: (.045, .03, .025, BONE), "head"))
             if detail == 0:
                 g = Mesh()
                 g.ball((s * (ex + k * .55), ey + k * .45, ez - k * .45), (k * .30, k * .30, k * .30), 6, 4)
-                out.append((g, lambda p, n: (.96, .95, .92, BONE), 5))
+                out.append((g, lambda p, n: (.96, .95, .92, BONE), "head"))
     for s in (-1, 1):
         if o.get("bigear"):
             rows = []
@@ -343,7 +315,7 @@ def extras(o, detail):
             for flip in (0, .025):
                 e = Mesh()
                 e.sheet([[add(q, (0, 0, flip)) for q in r] for r in rows])
-                out.append((e, lambda p, n, f=flip: rgba(mix(o["col"], (.66, .50, .45), .35 if f == 0 else 0), SKIN), 5))
+                out.append((e, lambda p, n, f=flip: rgba(mix(o["col"], (.66, .50, .45), .35 if f == 0 else 0), SKIN), "flap_l" if s < 0 else "flap_r"))
             continue
         r = o["ear"]
         ec, inner = head_c, mix(head_c, (.86, .66, .56), .55)
@@ -351,14 +323,14 @@ def extras(o, detail):
         if o.get("roundear"):
             e = Mesh()
             e.ball((bx * 1.12, by + r * .35, bz), (r * .55, r * .62, r * .24), seg, 5)
-            out.append((e, lambda p, n: rgba(inner if n[2] < -.6 else mul(ec, .8)), 5))
+            out.append((e, lambda p, n: rgba(inner if n[2] < -.6 else mul(ec, .8)), "ear_l" if s < 0 else "ear_r"))
         else:
             up, side = (1.0, .22) if o.get("earup") else (.45, .95)
             t = (bx + s * side * r, by + up * r, bz + .02)
             m1 = tuple((bx + t[0]) / 2 if i == 0 else ((by + t[1]) / 2 + r * .10 if i == 1 else bz) for i in range(3))
             e = Mesh()
             e.loft([(bx * .85, by - r * .12, bz, r * .16, r * .12), (m1[0], m1[1], m1[2], r * .27, r * .13), (t[0], t[1], t[2], r * .03, r * .02)], seg, 2 if detail < 2 else 1)
-            out.append((e, lambda p, n: rgba(inner if n[2] < -.55 else mul(ec, .85)), 5))
+            out.append((e, lambda p, n: rgba(inner if n[2] < -.55 else mul(ec, .85)), "ear_l" if s < 0 else "ear_r"))
     out += horns(o, detail)
     # tail
     L = o["L"]
@@ -376,9 +348,9 @@ def extras(o, detail):
             if o.get("tuft"):
                 q = Mesh()
                 q.loft([(0, y0 - t * .82, z0 + .13 + curl * .8, r * 1.0, r * 1.0), (0, y0 - t * .94, z0 + .135 + curl, r * 2.3, r * 2.0), (0, y0 - t * 1.12, z0 + .13 + curl, r * .3, r * .3)], seg, 2)
-                out.append((q, lambda p, n: rgba((.10, .07, .05)), 6))
+                out.append((q, lambda p, n: rgba((.10, .07, .05)), "tail"))
         striped = o.get("stripes")
-        out.append((m, lambda p, n: rgba((.07, .045, .035) if striped and math.sin(p[1] * 60) > .3 else (o["rump"] if "rump" in o and p[1] < y0 - t * .5 and t < .2 else mul(o["col"], .88)), SKIN if o.get("bare") else FUR), 6))
+        out.append((m, lambda p, n: rgba((.07, .045, .035) if striped and math.sin(p[1] * 60) > .3 else (o["rump"] if "rump" in o and p[1] < y0 - t * .5 and t < .2 else mul(o["col"], .88)), SKIN if o.get("bare") else FUR), "tail"))
     return out
 
 
@@ -403,7 +375,7 @@ def horns(o, detail):
             for a, b, c in ((at(.02, .04, .015, .009), at(.04, .08, -.09, .007), at(.05, .15, -.14, .002)), (at(.10, .165, .05, .009), at(.13, .22, -.05, .007), at(.13, .30, -.09, .002)),
                             (at(.18, .27, .045, .009), at(.27, .34, .02, .006), at(.30, .43, .0, .002)), (at(.21, .37, -.01, .008), at(.27, .45, .02, .005), at(.28, .53, .03, .002))):
                 tube(m, [a, b, c], seg, 2 if detail == 0 else 1)
-            out.append((m, bone, 5))
+            out.append((m, bone, "head"))
         elif kind == "palmate":
             tube(m, [at(0, -.02, 0, .022), at(.09, .02, .01, .020), at(.16, .06, .02, .024)], seg, per)
             rows = []
@@ -416,37 +388,39 @@ def horns(o, detail):
                 a = i / 4
                 b = at(.17 + .25 * a, .07 + .11 * a, -.085 * (1 - a * .3), .011)
                 tube(m, [b, (b[0] + s * .05, b[1] + .10, b[2] - .07, .008), (b[0] + s * .06, b[1] + .20, b[2] - .09, .002)], seg, 1)
-            out.append((m, bone, 5))
+            out.append((m, bone, "head"))
         elif kind == "lyre":
             tube(m, [at(0, -.01, 0, .016), at(.03, .09, .04, .014), at(.075, .19, .055, .0115), at(.06, .28, .03, .008), at(.025, .345, -.01, .002)], seg, per)
-            out.append((m, dark, 5))
+            out.append((m, dark, "head"))
         elif kind == "curved":
             tube(m, [at(0, -.01, 0, .021), at(.03, .10, .03, .018), at(.075, .16, .11, .015), at(.125, .13, .20, .010), at(.15, .05, .245, .003)], seg, per)
-            out.append((m, dark, 5))
+            out.append((m, dark, "head"))
         elif kind == "short":
             b = (s * .13, 1.27, -1.06)
             tube(m, [(b[0], b[1], b[2], .045), (b[0] + s * .10, b[1] + .01, b[2], .038), (b[0] + s * .16, b[1] + .08, b[2] - .02, .026), (b[0] + s * .145, b[1] + .17, b[2] - .04, .004)], seg, per)
-            out.append((m, dark, 5))
+            out.append((m, dark, "head"))
         elif kind == "cow":
             b = (s * .08, 1.335, -.93)
             tube(m, [(b[0], b[1], b[2], .026), (b[0] + s * .09, b[1] + .015, b[2] - .02, .022), (b[0] + s * .15, b[1] + .07, b[2] - .07, .014), (b[0] + s * .145, b[1] + .13, b[2] - .11, .003)], seg, per)
-            out.append((m, lambda p, n: rgba(mix((.88, .82, .68), (.25, .2, .16), smooth(1.40, 1.46, p[1])), SKIN), 5))
+            out.append((m, lambda p, n: rgba(mix((.88, .82, .68), (.25, .2, .16), smooth(1.40, 1.46, p[1])), SKIN), "head"))
         elif kind == "buffalo":
             b = (s * .10, 1.34, -1.05)
             tube(m, [(b[0], b[1], b[2], .062), (b[0] + s * .16, b[1] - .01, b[2] + .07, .054), (b[0] + s * .33, b[1] + .05, b[2] + .13, .042), (b[0] + s * .42, b[1] + .20, b[2] + .10, .026), (b[0] + s * .37, b[1] + .34, b[2] + .03, .004)], seg, per)
-            out.append((m, lambda p, n: rgba(mul((.40, .36, .31), .85 + .3 * abs(math.sin((p[0] + p[1]) * 40))), SKIN), 5))
+            out.append((m, lambda p, n: rgba(mul((.40, .36, .31), .85 + .3 * abs(math.sin((p[0] + p[1]) * 40))), SKIN), "head"))
         elif kind == "boar":
             b = (s * .046, .415, -.88)
             tube(m, [(b[0], b[1], b[2], .010), (b[0] + s * .022, b[1] + .03, b[2] - .012, .009), (b[0] + s * .024, b[1] + .075, b[2] + .008, .002)], seg, per)
-            out.append((m, lambda p, n: rgba((.93, .90, .78), BONE), 5))
+            out.append((m, lambda p, n: rgba((.93, .90, .78), BONE), "head"))
         elif kind == "tusks":
             tube(m, [(s * .20, 1.86, -1.92, .062), (s * .25, 1.60, -2.10, .056), (s * .27, 1.44, -2.36, .044), (s * .24, 1.46, -2.62, .028), (s * .20, 1.56, -2.78, .006)], [9, 7, 5][detail], per)
-            out.append((m, lambda p, n: rgba(mix((.80, .70, .50), (.95, .92, .82), smooth(-2.0, -2.2, p[2])), SKIN), 5))
+            out.append((m, lambda p, n: rgba(mix((.80, .70, .50), (.95, .92, .82), smooth(-2.0, -2.2, p[2])), SKIN), "head"))
     return out
 
 
 def build(kind, detail):
     o = KINDS[kind]
+    m0 = bones.beast(kind, o)
+    m0["rings"] = {a + b: leg(o, a == "f", -1 if b == "l" else 1) for a in "fh" for b in "lr"}
     size = max(o["top"])
     many = 1.35 if kind in ("elephant", "lion", "bison") else 1.0
     target = int([1900, 760, 260][detail] * many)
@@ -461,7 +435,8 @@ def build(kind, detail):
         V.append(p)
         N.append(q)
         C.append(paint(p, q))
-        U.append(region(o, p))
+        U.append(bones.bind(m0, o, p))
+    U = bones.pick(bones.soften(V, t, U, [7, 4, 1][detail]))
     I += t
     for m, colour, tag in extras(o, detail):
         ev, en, et = raw(m)
@@ -470,10 +445,7 @@ def build(kind, detail):
             V.append(p)
             N.append(q)
             C.append(colour(p, q))
-            if tag == 5:
-                U.append((5, 1.0, 0.0, 0.0))
-            else:
-                U.append((6, smooth(o["top"][0], o["top"][0] - max(.25, o["tail"]), p[1]), 0.0, 0.0))
+            U.append(bones.best2(bones.bind(m0, o, p, tag)))
         I += [(a + b, c + b, d + b) for a, c, d in et]
     return V, N, C, U, I
 
@@ -483,17 +455,16 @@ def main():
     head, blob = [], b""
     for kind in kinds:
         o = KINDS[kind]
-        fz, hz = joints(o)
-        n0 = o["neck"][0]
-        pivots = {"1": [o["hip"], fz], "2": [o["hip"], fz], "3": [o["hip"], hz], "4": [o["hip"], hz], "5": [n0[0], n0[1]],
-                  "6": [o["top"][0] - .05, o["L"] * .97], "7": [o["hip"], 0.0]}
+        J = bones.beast(kind, o)["J"] / bones.beast(kind, o)["size"]
+        # where the trunk bends, for what the game sets on its back (Sculpt._mount_bones)
+        pivots = {str(k + 1): [J[i][1], J[i][2]] for k, i in enumerate((0, 1, 2))}
         for d in range(3):
             V, N, C, U, I = build(kind, d)
             part = struct.pack("<II", len(V), len(I) * 3)
             part += b"".join(struct.pack("<3f", *p) for p in V)
             part += b"".join(struct.pack("<3f", *p) for p in N)
             part += b"".join(bytes(int(round(c * 255)) for c in q) for q in C)
-            part += b"".join(struct.pack("<2f", l + min(1, max(0, a)) * .5 * .999, math.floor(min(1, max(0, b)) * 100) + min(1, max(0, c)) * .5) for l, a, b, c in U)
+            part += b"".join(struct.pack("<2f", a + 64 * b, w) for a, b, w in U)
             part += b"".join(struct.pack("<3i", t[0], t[2], t[1]) for t in I)
             head.append({"name": "%s/%d" % (kind, d), "at": len(blob), "pivots": pivots})
             blob += part

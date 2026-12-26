@@ -1,26 +1,22 @@
 class_name LookEditor
 extends Control
-## Making the captain: on the left the man or woman in true 3D, to turn with a finger; on the
-## right the choices, in tabs. `extra` adds tabs in front (name and story for a new campaign).
+## Making the captain: on the left the man or woman alive on a little stage (CaptainStage), to turn
+## with a finger and to look at from nearer; on the right the choices, in tabs. `extra` adds tabs in front (name and story for a new campaign).
 
 signal changed
 
 const VIEWS := [["volto", "Volto"], ["figura", "Figura"], ["cavallo", "A cavallo"]]
 const TABS := [["viso", "Viso"], ["capelli", "Capelli"], ["abiti", "Abiti"], ["stemma", "Stemma"], ["destriero", "Destriero"]]
-const PREVIEW := Vector2(420, 500)
+const PREVIEW := Vector2(440, 500)
 
 var look := {}
 var extra: Array = []          # [[key, label, Callable(VBoxContainer)]]
 var tab := ""
 var view := "volto"
 var yaw := 0.35
-var _vp: SubViewport
-var _fig: MeshInstance3D
-var _flag: MeshInstance3D
-var _cam: Camera3D
+var stage: CaptainStage
 var _right: VBoxContainer
 var _views: HBoxContainer
-var _drag := false
 var _dice := 0
 
 func setup(p_look: Dictionary, p_extra: Array = []) -> void:
@@ -39,35 +35,26 @@ func _ready() -> void:
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", Ornate.inset(14))
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# wide enough for the widest page: the stage must not change size from one tab to the next
+	card.size_flags_stretch_ratio = 1.65
 	h.add_child(card)
 	_right = UI.vbox(10)
 	card.add_child(_right)
 	_rebuild()
-	_model()
 
 # ---------------------------------------------------------------- the figure
 func _preview() -> Control:
 	var col := UI.vbox(8)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var frame := PanelContainer.new()
 	frame.add_theme_stylebox_override("panel", UI.grad_box(Color(0.20, 0.25, 0.34), Color(0.07, 0.065, 0.06), UI.BRASS, 10, 2, 3))
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(frame)
-	var box := SubViewportContainer.new()
-	box.stretch = true
-	box.custom_minimum_size = PREVIEW
-	box.gui_input.connect(_turn)
-	frame.add_child(box)
-	_vp = SubViewport.new()
-	_vp.transparent_bg = true
-	_vp.own_world_3d = true
-	_vp.msaa_3d = Viewport.MSAA_4X
-	box.add_child(_vp)
-	_fig = MeshInstance3D.new()
-	_vp.add_child(_fig)
-	_flag = MeshInstance3D.new()
-	_vp.add_child(_flag)
-	_cam = Camera3D.new()
-	_cam.fov = 16.0
-	_vp.add_child(_cam)
+	stage = CaptainStage.new()
+	stage.setup(look, view, yaw)
+	stage.custom_minimum_size = PREVIEW
+	stage.turned.connect(func(y: float): yaw = y)
+	frame.add_child(stage)
 	_views = UI.hbox(6)
 	col.add_child(_views)
 	_view_row()
@@ -87,71 +74,20 @@ func _view_row() -> void:
 		_views.add_child(b)
 	_views.add_child(UI.icon_button("dice", _random, 52.0, L.t("A caso")))
 
-func _turn(e: InputEvent) -> void:
-	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
-		_drag = e.pressed
-	elif e is InputEventMouseMotion and _drag:
-		yaw += e.relative.x * 0.012
-		_place()
-
-func _material(ink: float) -> ShaderMaterial:
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/portrait.gdshader")
-	var line := ShaderMaterial.new()
-	line.shader = load("res://shaders/ink.gdshader")
-	line.set_shader_parameter("width", ink)
-	mat.next_pass = line
-	return mat
-
-func _model() -> void:
-	var fine := Figures.fine
-	var lo := Figures.lo
-	Figures.fine = 2
-	Figures.lo = false
-	match view:
-		"volto":
-			_fig.mesh = HeroFigure.bust(look)
-		"figura":
-			_fig.mesh = HeroFigure.foot(look)
-		_:
-			_fig.mesh = HeroFigure.rider(look)
-	_flag.visible = view == "figura"
-	if _flag.visible:
-		_flag.mesh = HeroFigure.flag(look)
-		_flag.material_override = _material(0.03)
-	Figures.fine = fine
-	Figures.lo = lo
-	_fig.material_override = _material(0.0035 if view == "volto" else 0.007)
-	_place()
-
-func _place() -> void:
-	# middle of the frame, height shown, shift to the side
-	var f: Array = {"volto": [1.585, 0.66], "figura": [1.18, 2.7], "cavallo": [1.52, 3.35]}[view]
-	var high: float = f[1]
-	var dist := high * 0.5 / tan(deg_to_rad(_cam.fov * 0.5))
-	_cam.position = Vector3(0, float(f[0]) + dist * 0.09, dist)
-	_cam.basis = Basis(Vector3.RIGHT, -atan(0.09))
-	var turn := Basis(Vector3.UP, PI + yaw)
-	_fig.basis = turn
-	if view == "cavallo":
-		_fig.position = -(turn * Vector3(0, 0, -0.3))
-	elif view == "figura":
-		_fig.position = Vector3(0.18, 0, 0)
-		# the banner stands behind him, a step to the left
-		_flag.basis = Basis.IDENTITY.scaled(Vector3.ONE * 0.38)
-		_flag.position = Vector3(-0.86, 0, -0.5)
-	else:
-		_fig.position = Vector3.ZERO
+## the stage follows the view, the way he faces and the look; `choice` is what was just chosen
+func _model(choice := "") -> void:
+	stage.see(view, yaw)
+	stage.put_on(look, choice)
 
 func _random() -> void:
 	_dice += 1
 	look = Aspetto.random(int(Time.get_ticks_usec() % 100000) + _dice * 977, int(look["f"]))
-	_touch()
+	_touch("dice")
 
-func _touch() -> void:
+func _touch(choice := "") -> void:
 	look = Aspetto.fix(look)
 	_rebuild()
-	_model()
+	_model(choice)
 	changed.emit()
 
 func _set_part(key: String, v: int) -> void:
@@ -165,7 +101,11 @@ func _set_part(key: String, v: int) -> void:
 		view = "volto"
 		yaw = _facing(view)
 		_view_row()
-	_touch()
+	elif key in ["armour", "cloak", "color", "accent", "emblem"] and view == "volto":
+		view = "figura"
+		yaw = _facing(view)
+		_view_row()
+	_touch(key)
 
 ## how each view first turns him: the shield and its arms toward the eye
 static func _facing(v: String) -> float:
@@ -220,6 +160,10 @@ func _rebuild() -> void:
 		"destriero":
 			_swatches(body, "Manto", "horse", Aspetto.COATS, Aspetto.HORSES)
 			_arrows(body, "Bardatura", "bard", Aspetto.BARDS)
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_right.add_child(gap)
+	_right.add_child(UI.wrap(L.t("Trascina il capitano per girarlo; con due dita o con la rotella ti avvicini."), 16, UI.MUTED))
 
 func _line(body: VBoxContainer, title: String) -> HBoxContainer:
 	body.add_child(UI.label(L.t(title), 18, UI.BRASS))

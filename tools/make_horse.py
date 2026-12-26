@@ -10,9 +10,7 @@ only used to weld the parts into one skin, smooth it and thin it out for the thr
 Vertex colour: alpha 0.85 marks the horse's hide (r = shade, g = 0 coat, 0.5 points: legs, muzzle,
 mane; 1 markings: blaze and socks), recoloured per animal by the shader. Magenta and cyan are the
 company's colours; anything else (alpha 1) is final.
-UV2 carries the rig for shaders/soldier_anim.gdshaderinc: x = limb + w1 * 0.5,
-y = floor(w2 * 100) + w3 * 0.5. Limbs: 1 fore left, 2 fore right, 3 hind left, 4 hind right,
-5 neck and head, 6 tail, 7 the body (and whoever sits on it).
+UV2 carries the bones (tools/beasts/rig.py): x = bone + 64 * other bone, y = share of the other.
 """
 import json
 import math
@@ -291,15 +289,15 @@ def extras(detail):
         ear = Mesh()
         ear.loft([(s * 0.058, 2.045, -1.070, 0.030, 0.026), (s * 0.072, 2.125, -1.060, 0.028, 0.018),
                   (s * 0.082, 2.195, -1.070, 0.004, 0.004)], seg, 1, 1.0)
-        out.append((ear, lambda p, n: coat(0.95, 0.0), "neck"))
+        out.append((ear, lambda p, n: coat(0.95, 0.0), "ear_l" if s < 0 else "ear_r"))
         if detail < 2:
             eye = Mesh()
             eye.ball((s * 0.091, 1.945, -1.195), (0.017, 0.021, 0.026), 8, 5)
-            out.append((eye, lambda p, n: EYE, "neck"))
+            out.append((eye, lambda p, n: EYE, "head"))
         if detail == 0:
             nostril = Mesh()
             nostril.ball((s * 0.045, 1.655, -1.480), (0.012, 0.018, 0.012), 6, 4)
-            out.append((nostril, lambda p, n: EYE, "neck"))
+            out.append((nostril, lambda p, n: EYE, "head"))
     for front in (True, False):
         for side in (-1, 1):
             j = FORE if front else HIND
@@ -331,7 +329,7 @@ def mane_and_tail(detail):
     out.append((mane, lambda p, n: coat(0.9 + 0.1 * math.sin(p[2] * 40), 0.5), "neck"))
     fore = Mesh()
     fore.loft([(0, 2.085, -1.075, 0.045, 0.018), (0.012, 2.06, -1.17, 0.036, 0.016), (0.03, 1.985, -1.235, 0.006, 0.004)], [8, 6, 4][detail], [3, 2, 1][detail])
-    out.append((fore, lambda p, n: coat(0.95, 0.5), "neck"))
+    out.append((fore, lambda p, n: coat(0.95, 0.5), "head"))
     # the dock, then locks of hair falling from it
     tail = Mesh()
     tail.loft([(0, 1.43, 0.86, 0.048, 0.048), (0, 1.425, 0.99, 0.052, 0.052), (0, 1.33, 1.08, 0.050, 0.046)], [10, 7, 5][detail], [3, 2, 1][detail], caps=False)
@@ -345,62 +343,6 @@ def mane_and_tail(detail):
                    (dx * 1.25, 0.48 + up, 1.10 + dz, 0.004, 0.004)], [8, 6, 5][detail], [4, 2, 1][detail])
         out.append((lock, lambda p, n, k=i: coat(0.82 + 0.1 * (k % 3) * 0.5 + 0.1 * math.sin(p[1] * 23 + k), 0.5), "tail"))
     return out
-
-
-# ------------------------------------------------------------------ rigging
-
-def leg_weights(p, front, side):
-    j = FORE if front else HIND
-    hy, hz = j["hip"]
-    ky, kz = j["knee"]
-    fy, fz = j["fet"]
-    top = 1.10 if front else 1.16
-    w1 = smooth(top + 0.06, top - 0.22, p[1])
-    w2 = smooth(ky + 0.07, ky - 0.05, p[1])
-    w3 = smooth(fy + 0.045, fy - 0.035, p[1])
-    return w1, w2, w3
-
-
-def rig(p, tag):
-    """(limb, w1, w2, w3) for a point; tag says which part it came from"""
-    if tag == "neck":
-        w = smooth(-0.62, -0.90, p[2])
-        return (5, max(0.2, w), smooth(1.80, 1.98, p[1]) if p[2] < -0.95 else 0.0, 0.0)
-    if tag == "tail":
-        return (6, smooth(1.46, 0.75, p[1]), 0.0, 0.0)
-    if tag == "body":
-        return (7, 0.0, 0.0, 0.0)
-    if isinstance(tag, tuple):
-        front = tag[0] == "fore"
-        side = tag[1]
-        w1, w2, w3 = leg_weights(p, front, side)
-        limb = (1 if side < 0 else 2) if front else (3 if side < 0 else 4)
-        return (limb, w1, w2, w3)
-    # the welded skin: work out where the point is
-    x, y, z = p
-    for front in (True, False):
-        j = FORE if front else HIND
-        top = 1.10 if front else 1.16
-        zc = j["hip"][1]
-        reach = 0.20 if y < 0.9 else 0.16
-        zpath = zc
-        if not front:
-            zpath = 0.56 if y > 0.95 else (0.56 + (0.99 - y) / 0.33 * 0.23 if y > 0.66 else 0.79 - (0.66 - y) / 0.55 * 0.13)
-        else:
-            zpath = -0.55 if y > 0.9 else -0.585
-        inside = abs(z - zpath) < reach and abs(x) > 0.035
-        if y < top + 0.06 and inside and (y < 0.88 or abs(x) > 0.09):
-            side = -1 if x < 0 else 1
-            w1, w2, w3 = leg_weights(p, front, side)
-            if y > 0.84:
-                # at the shoulder and the haunch the skin stretches between leg and body
-                w1 *= smooth(0.07, 0.17, abs(x))
-            limb = (1 if side < 0 else 2) if front else (3 if side < 0 else 4)
-            return (limb, w1, w2, w3)
-    if z < -0.60 and (y > 1.45 or z < -0.90):
-        w = smooth(-0.55, -0.92, z) if y < 1.9 else 1.0
-        return (5, w, smooth(1.80, 1.98, y) if z < -0.95 else 0.0, 0.0)
-    return (7, 0.0, 0.0, 0.0)
 
 
 def paint_skin(p, n):
@@ -508,14 +450,14 @@ def saddle(detail):
     seat = Mesh()
     seat.loft([(0, 1.500, 0.30, 0.150, 0.035), (0, 1.545, 0.22, 0.165, 0.052), (0, 1.505, 0.04, 0.170, 0.045),
                (0, 1.515, -0.14, 0.150, 0.045), (0, 1.585, -0.25, 0.090, 0.062)], [14, 10, 6][detail], [3, 2, 1][detail], 0.85)
-    out.append((seat, lambda p, n: LEATHER, "body"))
+    out.append((seat, lambda p, n: LEATHER, "seat"))
     cantle = Mesh()
     cantle.loft([(0, 1.54, 0.27, 0.15, 0.030), (0, 1.65, 0.31, 0.12, 0.020), (0, 1.69, 0.32, 0.07, 0.012)], [10, 8, 4][detail])
-    out.append((cantle, lambda p, n: DARKLEATHER, "body"))
+    out.append((cantle, lambda p, n: DARKLEATHER, "seat"))
     if detail < 1:
         for s in (-1, 1):
             iron = [(s * 0.325, 1.00, -0.20), (s * 0.325, 0.925, -0.255), (s * 0.325, 0.915, -0.19), (s * 0.325, 0.925, -0.125), (s * 0.325, 1.00, -0.20)]
-            out.append((band(iron, 0.012, 5), lambda p, n: IRON, "body"))
+            out.append((band(iron, 0.012, 5), lambda p, n: IRON, "seat"))
     return out
 
 
@@ -535,7 +477,7 @@ def straps(detail):
         for s in (-1, 1):
             out.append((band([(s * 0.17, 1.44, -0.34), (s * 0.275, 1.30, -0.58), (s * 0.225, 1.16, -0.80), (0, 1.12, -0.885)], 0.016), lambda p, n: DARKLEATHER, "body"))
             # stirrup leather and iron
-            out.append((band([(s * 0.20, 1.45, -0.05), (s * 0.315, 1.16, -0.17), (s * 0.325, 1.00, -0.20)], 0.012), lambda p, n: DARKLEATHER, "body"))
+            out.append((band([(s * 0.20, 1.45, -0.05), (s * 0.315, 1.16, -0.17), (s * 0.325, 1.00, -0.20)], 0.012), lambda p, n: DARKLEATHER, "seat"))
     return out
 
 
@@ -545,17 +487,17 @@ def bridle(detail):
         return out
     col = lambda p, n: DARKLEATHER
     for s in (-1, 1):
-        out.append((band([(s * 0.075, 2.04, -1.085), (s * 0.108, 1.93, -1.165), (s * 0.085, 1.79, -1.325), (s * 0.068, 1.70, -1.405)], 0.011), col, "neck"))
-        out.append((band([(s * 0.070, 1.70, -1.405), (s * 0.150, 1.60, -1.08), (s * 0.165, 1.63, -0.62), (s * 0.12, 1.70, -0.30)], 0.009), col, "neck"))
+        out.append((band([(s * 0.075, 2.04, -1.085), (s * 0.108, 1.93, -1.165), (s * 0.085, 1.79, -1.325), (s * 0.068, 1.70, -1.405)], 0.011), col, "head"))
+        out.append((band([(s * 0.070, 1.70, -1.405), (s * 0.150, 1.60, -1.08), (s * 0.165, 1.63, -0.62), (s * 0.12, 1.70, -0.30)], 0.009), col, "rein"))
         bit = Mesh()
         bit.ball((s * 0.070, 1.69, -1.405), (0.012, 0.026, 0.026), 8, 4)
-        out.append((bit, lambda p, n: IRON, "neck"))
+        out.append((bit, lambda p, n: IRON, "head"))
     for y, z, rx, ry in ((1.755, -1.355, 0.080, 0.090), (1.99, -1.135, 0.104, 0.130)):
         loop = []
         for i in range(13):
             a = i * 2 * math.pi / 12
             loop.append((math.sin(a) * rx, y + math.cos(a) * ry * 0.72, z - math.cos(a) * ry * 0.68))
-        out.append((band(loop, 0.010), col, "neck"))
+        out.append((band(loop, 0.010), col, "head"))
     return out
 
 
@@ -585,7 +527,7 @@ def caparison(detail):
         for s in (-1, 1):
             eye = Mesh()
             eye.ball((s * 0.108, 1.945, -1.20), (0.012, 0.030, 0.036), 8, 4)
-            out.append((eye, lambda p, n: EYE, "neck"))
+            out.append((eye, lambda p, n: EYE, "head"))
     return out
 
 
@@ -597,11 +539,11 @@ def headplate(detail):
     chan = Mesh()
     chan.loft([(0, 2.075, -1.075, 0.050, 0.022), (0, 2.035, -1.175, 0.092, 0.040), (0, 1.915, -1.295, 0.078, 0.036), (0, 1.78, -1.40, 0.050, 0.028),
                (0, 1.70, -1.468, 0.040, 0.020)], seg, per, 0.8)
-    out.append((chan, lambda p, n: GOLD if abs(p[0]) < 0.014 and n[1] > 0 else IRON, "neck"))
+    out.append((chan, lambda p, n: GOLD if abs(p[0]) < 0.014 and n[1] > 0 else IRON, "head"))
     if detail < 2:
         spike = Mesh()
         spike.loft([(0, 2.045, -1.19, 0.022, 0.022), (0, 2.09, -1.29, 0.003, 0.003)], 6)
-        out.append((spike, lambda p, n: GOLD, "neck"))
+        out.append((spike, lambda p, n: GOLD, "head"))
     # overlapping lames down the crest of the neck
     n_lames = [7, 5, 3][detail]
     path = catmull([(0, 2.05, -1.07, 0.098, 0.05), (0, 1.88, -0.93, 0.118, 0.07), (0, 1.68, -0.77, 0.138, 0.08), (0, 1.52, -0.60, 0.165, 0.09)], 8)
@@ -634,7 +576,10 @@ def plate(detail):
 # ------------------------------------------------------------------ assembly and export
 
 class Part:
-    def __init__(self):
+    hide = None      # the shares of the skin of this level, lent to the tack
+
+    def __init__(self, lod=0):
+        self.lod = lod
         self.pos = []
         self.nrm = []
         self.col = []
@@ -642,16 +587,26 @@ class Part:
         self.idx = []
 
     def add(self, verts, normals, tris, paint, tag):
+        from beasts import rig as bones
+        m = bones.horse()
+        m["rings"] = {a + b: leg_rings(a == "f", -1 if b == "l" else 1) for a in "fh" for b in "lr"}
         base = len(self.pos)
-        for p, n in zip(verts, normals):
+        binds = [bones.bind_horse(m, p, tag) for p in verts]
+        if tag == "skin":
+            W = bones.soften(verts, tris, binds, {0: 9, 1: 5}.get(self.lod, 1))
+            binds = bones.pick(W)
+            Part.hide = bones.Hide(verts, W)
+        elif tag == "body":
+            # what lies on the hide goes with it
+            binds = [Part.hide.at(p) for p in verts]
+        else:
+            binds = [bones.best2(q) for q in binds]
+        for (p, n), bind in zip(zip(verts, normals), binds):
             self.pos.append(p)
             self.nrm.append(n)
             self.col.append(paint(p, n))
-            if tag == "caparison":
-                limb, w1, w2, w3 = (7, 0.0, 0.0, 0.0)
-            else:
-                limb, w1, w2, w3 = rig(p, tag)
-            self.uv2.append((limb + min(1.0, w1) * 0.5, math.floor(min(1.0, w2) * 100) + min(1.0, w3) * 0.5))
+            a, b, w = bind
+            self.uv2.append((a + 64 * b, w))
         # Godot's front faces wind clockwise
         for a, b, c in tris:
             self.idx.extend((base + a, base + c, base + b))
@@ -679,7 +634,7 @@ def build():
     parts = {}
     targets = [3400, 1100, 300]
     for lod in range(3):
-        horse = Part()
+        horse = Part(lod)
         if lod < 2:
             v, n, f = weld(body_mesh([14, 10][lod], [3, 2][lod]), [0.017, 0.024][lod], [5, 3][lod], targets[lod])
             horse.add(v, n, f, paint_skin, "skin")
@@ -699,7 +654,7 @@ def build():
         horse.add_list(extras(lod))
         parts["body/%d" % lod] = horse
         for name, maker in (("mane", mane_and_tail), ("blanket", blanket), ("saddle", saddle), ("straps", straps), ("bridle", bridle), ("caparison", caparison), ("plate", plate), ("headplate", headplate)):
-            p = Part()
+            p = Part(lod)
             p.add_list(maker(lod))
             parts["%s/%d" % (name, lod)] = p
     return parts

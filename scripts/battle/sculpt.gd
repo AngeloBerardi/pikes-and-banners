@@ -39,6 +39,10 @@ const HAIRY := 6
 var mat := -1
 ## how much the ready-made parts added now flutter at their lower edge (long horse cloths)
 var hang := 0.0
+## the beast this figure rides, or is (Beasts.SETS; -1: none), where its back bends, and whether the long cloth covers it
+var beast := -1
+var back := PackedVector2Array()
+var draped := false
 
 static func matter(c: Color) -> int:
 	var top := maxf(c.r, maxf(c.g, c.b))
@@ -89,8 +93,12 @@ func vert(p: Vector3, n: Vector3, c: Color, uv := Vector2.ZERO) -> int:
 	pos.append(p)
 	nrm.append(n)
 	col.append(_made(c))
-	uvs.append(uv)
-	rig.append(_rig_for(p, uv))
+	if limb == 7 and beast >= 0:
+		uvs.append(Vector2(-1.0 - beast, uv.y if uv.y < 0.49 else 0.0))
+		rig.append(_mount_bones(p))
+	else:
+		uvs.append(uv)
+		rig.append(_rig_for(p, uv))
 	return pos.size() - 1
 
 ## indices of a triangle, wound so that it faces along its vertex normals
@@ -113,13 +121,13 @@ func add_arrays(arr: Array, paint := Callable()) -> void:
 		pos.append(P[i] + shift)
 		nrm.append(N[i])
 		col.append(_made(paint.call(C[i], P[i]) if paint.is_valid() else C[i]))
-		uvs.append(Vector2(0.0, hang * 0.45 * smoothstep(1.35, 0.6, P[i].y)) if hang > 0.0 else Vector2.ZERO)
+		uvs.append(Vector2(-1.0 - maxi(beast, 0), hang * 0.45 * smoothstep(1.35, 0.6, P[i].y) if hang > 0.0 else 0.0))
 		rig.append(U[i])
 	for i in I.size():
 		idx.append(base + I[i])
 
-## a beast of the pack (Beasts), `size` times as large: UV tells the shader where its limbs hinge
-func add_beast(arr: Array, pivots: PackedVector2Array, size := 1.0, paint := Callable()) -> void:
+## a beast of the pack (Beasts), `size` times as large
+func add_beast(arr: Array, size := 1.0, paint := Callable()) -> void:
 	var P: PackedVector3Array = arr[0]
 	var N: PackedVector3Array = arr[1]
 	var C: PackedColorArray = arr[2]
@@ -127,14 +135,30 @@ func add_beast(arr: Array, pivots: PackedVector2Array, size := 1.0, paint := Cal
 	var I: PackedInt32Array = arr[4]
 	var base := pos.size()
 	for i in P.size():
-		var pv := pivots[int(U[i].x)] * size
 		pos.append(P[i] * size + shift)
 		nrm.append(N[i])
 		col.append(paint.call(C[i], P[i]) if paint.is_valid() else C[i])
-		uvs.append(Vector2(-(4.0 + pv.y), -pv.x))
+		uvs.append(Vector2(-1.0 - beast, 0.0))
 		rig.append(U[i])
 	for i in I.size():
 		idx.append(base + I[i])
+
+## what is set on the back of a mount goes with the nearest bones of its trunk, what is on its head with the
+## head; on a horse in its long cloth, with the quarter of the cloth it is sewn on (tools/beasts/rig.py)
+func _mount_bones(p: Vector3) -> Vector2:
+	if back.size() < 3:
+		return Vector2(65.0, 0.0)
+	if beast == 0 and draped and p.y < 1.24:
+		var w := smoothstep(1.24, 0.74, p.y) * smoothstep(0.0, 0.30, absf(p.z - 0.02)) * smoothstep(0.01, 0.13, absf(p.x)) * 0.94
+		return Vector2((2 if p.z < 0.02 else 0) + 64 * ((27 if p.x < 0.0 else 28) if p.z < 0.02 else (29 if p.x < 0.0 else 30)), w)
+	if p.z < back[2].y * 2.6 - 0.1:
+		return Vector2(5 * 65.0, 0.0)
+	var a := (back[0].y + back[1].y) * 0.5
+	var b := (back[1].y + back[2].y) * 0.5
+	var r := (back[0].y - back[2].y) * 0.42
+	if p.z > (a + b) * 0.5:
+		return Vector2(1.0, smoothstep(a - r, a + r, p.z))
+	return Vector2(1.0 + 64.0 * 2.0, smoothstep(b + r, b - r, p.z))
 
 ## another figure's mesh, moved by `xf` (indexed or not)
 func append_mesh(src: ArrayMesh, xf := Transform3D.IDENTITY) -> void:
@@ -165,6 +189,11 @@ func triangles() -> int:
 	return idx.size() / 3
 
 func commit() -> ArrayMesh:
+	# a rider carries the mark of his mount: the shader sets him on its back
+	if beast >= 0:
+		for i in uvs.size():
+			if uvs[i].x > 11.5 and uvs[i].x < 17.5:
+				uvs[i].x += 16.0 * (beast + 1)
 	var m := ArrayMesh.new()
 	if pos.is_empty():
 		return m

@@ -109,9 +109,60 @@ func _run() -> void:
 				await _frames(1)
 		await _frames(8)
 		await _shot("4_vittoria")
+	if only == "film":
+		await _film()
 	if only in ["", "world"]:
 		await _world()
 	get_tree().quit()
+
+## the shock of two lines on foot and of a wedge of knights, a picture for each frame, to be sewn into a film
+## (`--fixed-fps 20 -- --action=DIR --only=film`)
+func _film() -> void:
+	Settings.quality = 1
+	var b := await _open([["swords", 36], ["knights", 12]], [["militia", 36], ["spears", 18]])
+	b.sim.ai[1] = null
+	b._start()
+	var r: Array = b.sim.regs
+	var foe := -1
+	for g in r:
+		if g.side == 1 and not g.captain and g.type == "militia":
+			foe = g.id
+	for g in r:
+		if g.side == 0:
+			b.sim.order_attack(g.id, foe)
+			g.run = true
+	var touch := func() -> bool:
+		for i in b.sim.n:
+			if b.sim.satk[i] > 0:
+				return true
+		return false
+	var guard := 0
+	while guard < 1500 and not touch.call():
+		var near := 1e9
+		for g in r:
+			if g.side == 0 and not g.captain:
+				near = minf(near, g.pos.distance_to(r[foe].pos))
+		if near < 24.0:
+			break
+		_step(b, 1)
+		guard += 1
+		if guard % 10 == 0:
+			await _frames(1)
+	b.hud.visible = false if b.get("hud") != null else true
+	b.paused = false
+	b.speed = 1.0
+	Settings.drama = false
+	for q in 210:
+		b.peek_t = 0.0
+		b.flying = false
+		var at: Vector2 = r[foe].pos
+		b.pivot = b.pivot.lerp(Vector3(at.x, 0, at.y), 1.0 if q == 0 else 0.05)
+		b.dist = lerpf(26.0, 15.0, smoothstep(0.0, 90.0, q))
+		b.yaw = 0.75 + q * 0.0022
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg(out + "/f_%04d.jpg" % q, 0.92)
+	print("azione film")
 
 func _world() -> void:
 	Game.no_save = true

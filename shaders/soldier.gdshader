@@ -19,12 +19,15 @@ varying vec3 col;
 varying vec3 rest_p;
 varying vec3 rest_n;
 varying flat float stuff;
+uniform bool steps = false;
 
 void vertex() {
 	vec4 c = INSTANCE_CUSTOM;
 	float code = floor(c.a + 0.001);       // the fraction is his guard, see soldier_anim.gdshaderinc
 	float team = mod(code, 2.0);
 	float sel = step(1.5, mod(code, 4.0));
+	float foot = steps ? c.r : -1.0;
+	if (steps) { c.r = fract(float(INSTANCE_ID) * 0.6180340); }
 	float id = c.r;
 	vec3 vert = VERTEX;
 	vec3 base = COLOR.rgb;
@@ -36,7 +39,7 @@ void vertex() {
 	rest_p = VERTEX;
 	rest_n = NORMAL;
 	stuff = matter_of(COLOR.a);
-	soldier_anim(vert, nor, UV, UV2, c, TIME);
+	soldier_anim(vert, nor, UV, UV2, c, TIME, foot);
 	NORMAL = nor;
 	VERTEX = vert * (0.94 + 0.12 * h1(id + 3.0));
 	// a deeper, richer palette than the model's, so figures stand out from the bright meadow

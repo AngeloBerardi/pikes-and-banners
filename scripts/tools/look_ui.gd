@@ -214,6 +214,16 @@ func run() -> void:
 		ws.open_book("enciclopedia", "truppe", -1)
 		await _snap("enci", 3.0)
 		ws.close_book()
+	if _want("aspetto"):
+		# the captain made over in the middle of a campaign, above the map
+		ws.open_book("personaggio")
+		ws.modal.edit_look()
+		var made: LookEditor = ws.modal.find_children("*", "", true, false).filter(func(n): return n is LookEditor)[0]
+		made.stage.settle()
+		await _snap("aspetto", 1.0)
+		ws.relook()
+		ws.close_book()
+		await _snap("aspetto_dopo", 1.0)
 	if _want("impostazioni"):
 		Game.goto("settings")
 		await _snap("impostazioni", 1.5)
@@ -232,6 +242,7 @@ func run() -> void:
 			ed._view_row()
 			ed._rebuild()
 			ed._model()
+			ed.stage.settle()
 			await _snap("nuova_" + t, 1.5)
 	if _want("rapida"):
 		var t0 := Time.get_ticks_msec()

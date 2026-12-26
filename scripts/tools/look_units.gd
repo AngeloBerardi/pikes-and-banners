@@ -33,6 +33,9 @@ func _ready() -> void:
 			g.visible = false
 			_round(mat, a.trim_prefix("--only=round").trim_prefix(":"))
 			return
+		if a.begins_with("--only=stride"):
+			_strides(mat, a.get_slice(":", 1) if ":" in a else "horse,deer,tiger,elephant")
+			return
 		if a.begins_with("--only=film"):
 			_film(mat, a.trim_prefix("--only=film").trim_prefix(":"))
 			return
@@ -109,7 +112,7 @@ func _cast(mat: ShaderMaterial, list: String) -> void:
 	var on := 0.96
 	var states := [Color(0.1, 0, 0, 0), Color(0.3, 0, 0, 1 + on), Color(0.5, 1.0, 0, on), Color(0.7, 1.6, 0, 1), Color(0.2, 0, 0, 4 + on),
 		Color(0.4, 0, 0.32, on), Color(0.6, 0, 1.32, 1 + on), Color(0.8, 0, 2.60, on), Color(0.15, 0, 3.25, 1 + on), Color(0.35, 0, 4.30, on),
-		Color(0.55, 0, 0, 9), Color(0.75, 1.6, 0, 12), Color(0.95, -1, 0, 0), Color(0.25, -1, 1, 1), Color(0.45, 0, 0, 16)]
+		Color(0.55, 0, 0, 9.95), Color(0.75, 1.6, 0, 12.95), Color(0.95, -1, 0, 0), Color(0.25, -1, 1, 1), Color(0.45, 0, 0, 16.95)]
 	for k in kinds.size():
 		var kind: String = kinds[k]
 		var mounted := BattleView.MOUNTED.has(kind)
@@ -146,8 +149,8 @@ func _cast(mat: ShaderMaterial, list: String) -> void:
 ## (--only=round:sword,pike; four pictures each, four poses a picture; --resolution 1920x1600)
 const ROUND := [[Color(0.1, 0, 0, 0), Color(0.3, 0, 0, 0.96), Color(0.5, 1.0, 0, 0.96), Color(0.7, 1.6, 0, 0.96)],
 	[Color(0.4, 0, 0.22, 0.96), Color(0.4, 0, 0.45, 0.96), Color(0.6, 0, 1.22, 0.96), Color(0.6, 0, 1.45, 0.96)],
-	[Color(0.8, 0, 2.22, 0.96), Color(0.8, 0, 2.45, 0.96), Color(0.15, 0, 3.35, 0.96), Color(0.2, 0, 0, 4.96)],
-	[Color(0.55, 0, 0, 8), Color(0.75, 1.6, 0, 12), Color(0.35, 0, 4.45, 0.96), Color(0.45, 0, 0, 16)]]
+	[Color(0.8, 0, 2.22, 0.96), Color(0.8, 0, 2.45, 0.96), Color(0.15, 0, 3.35, 0.96), Color(0.2, 0, 0, 4.95)],
+	[Color(0.55, 0, 0, 8.95), Color(0.75, 1.6, 0, 12.95), Color(0.35, 0, 4.45, 0.96), Color(0.45, 0, 0, 16.95)]]
 func _round(mat: ShaderMaterial, list: String) -> void:
 	for c in get_children():
 		if c is WorldEnvironment:
@@ -188,12 +191,65 @@ func _round(mat: ShaderMaterial, list: String) -> void:
 	cam.look_at(stops[0][2])
 	cam.size = stops[0][3]
 
+## the beasts moment by moment, from the side (--only=stride:horse,wolf,cav,...: beasts or riders): walk, trot,
+## gallop, strike, stumble, graze and rest, death
+func _strides(mat: ShaderMaterial, list: String) -> void:
+	for c in get_children():
+		if c is WorldEnvironment:
+			c.environment.background_mode = Environment.BG_COLOR
+			c.environment.background_color = Color(0.55, 0.57, 0.60)
+	for c in get_children():
+		if c is MeshInstance3D:
+			c.visible = false
+	var ink := ShaderMaterial.new()
+	ink.shader = load("res://shaders/soldier_ink.gdshader")
+	mat.next_pass = ink
+	var kinds := Array(list.split(","))
+	cam = Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	add_child(cam)
+	for k in kinds.size():
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.use_custom_data = true
+		m.use_colors = true
+		m.mesh = MeshKit.soldier(kinds[k]) if BattleView.MESHES.has(kinds[k]) else Fauna.model("wildhorse" if kinds[k] == "horse" else kinds[k])
+		var box := m.mesh.get_aabb()
+		var wide := box.size.z * 1.18
+		var tall := box.size.y * 1.22
+		m.instance_count = 56
+		var o := Vector3(k * 90.0, 0, 0)
+		for q in 56:
+			var row := q / 8
+			var u := (q % 8) / 8.0
+			var c: Color = [Color(u / 5.0, 0.36, 0, 0), Color(u / 5.0, 1.0, 0, 0), Color(u / 5.0, 1.6, 0, 0), Color(0.5, 0, 0.06 + u * 0.8, 0), Color(0.5, 0, 4.06 + u * 0.9, 0),
+				Color(u * 0.3, 0, 0, 20.95 if q % 8 < 5 else 16.95), Color(0.5, -0.1 - u, 0, 0)][row]
+			var bs := Basis(Vector3.UP, PI * 0.5 + 0.22)
+			if row == 6:
+				bs = bs * Basis(Vector3.BACK, -smoothstep(0.0, 0.8, u) * PI * 0.5)
+			m.set_instance_transform(q, Transform3D(bs, o + Vector3((q % 8 - 3.5) * wide, (3 - row) * tall, 0)))
+			m.set_instance_color(q, Color.WHITE)
+			m.set_instance_custom_data(q, c)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = m
+		mi.material_override = mat
+		mi.custom_aabb = AABB(o - Vector3(40, 40, 9), Vector3(80, 80, 18))
+		add_child(mi)
+		var at := o + Vector3(0, tall * 0.42, 0)
+		stops.append(["stride_%s" % kinds[k], at + Vector3(0, 1.5, 12.0), at, maxf(tall * 7.1, wide * 8.2)])
+	cam.position = stops[0][1]
+	cam.look_at(stops[0][2])
+	cam.size = stops[0][3]
+
 ## the same men in motion, a picture each frame, to be sewn into a film
 ## (--only=film or film:sword,pike,...; run it with --fixed-fps 24)
 var film: Array = []       # [multimesh, kind] of who plays
 var film_t := 0.0
 var film_sides := false
 func _film(mat: ShaderMaterial, list: String) -> void:
+	if list.begins_with("beasts"):
+		_zoo(mat, list.trim_prefix("beasts").trim_prefix(":"))
+		return
 	var ink := ShaderMaterial.new()
 	ink.shader = load("res://shaders/soldier_ink.gdshader")
 	mat.next_pass = ink
@@ -250,10 +306,10 @@ func _film_step(d: float) -> void:
 		c.g = 1.0 * smoothstep(8.4, 8.7, t) + 0.6 * smoothstep(9.9, 10.2, t)
 		if t > 11.6:
 			c.g = 0.0
-			c.a = side + 8.0
+			c.a = side + 8.95
 		if film_sides and t > 13.4:
 			# knocked down and up again, then he rests on the grass
-			c.a = side + (16.0 if t > 16.0 else 0.95)
+			c.a = side + (16.95 if t > 16.0 else 0.95)
 			c.b = 4.0 + clampf((t - 13.4) / 2.3, 0.002, 0.99) if t < 15.7 else 0.0
 		elif t > 11.2:
 			c.g *= 1.0 - (t - 11.2) / 0.4
@@ -261,6 +317,118 @@ func _film_step(d: float) -> void:
 		m.set_instance_transform(0, Transform3D.IDENTITY)
 	get_viewport().get_texture().get_image().save_jpg(out + "/f_%04d.jpg" % frame, 0.93)
 	if film_t > (18.2 if film_sides else 13.4):
+		get_tree().quit()
+
+## beasts and riders seen from the side, each going its way over ground that runs under it: standing, grazing, walk,
+## trot, gallop, the blow, the halt (--only=film:beasts or film:beasts:horse,cav,wolf,... up to eight)
+var zoo: Array = []        # [multimesh, strides, pebbles, half width, how far in the stride, pace now, speeds]
+func _zoo(mat: ShaderMaterial, list: String) -> void:
+	for c in get_children():
+		if c is MeshInstance3D:
+			c.visible = false
+	mat.set_shader_parameter("steps", true)
+	var ink := ShaderMaterial.new()
+	ink.shader = load("res://shaders/soldier_ink.gdshader")
+	ink.set_shader_parameter("steps", true)
+	mat.next_pass = ink
+	var kinds := Array(list.split(",")) if list != "" else ["horse", "knight", "wolf", "tiger", "elephant", "camel", "deer", "bear"]
+	var grass := StandardMaterial3D.new()
+	grass.albedo_color = Color(0.36, 0.50, 0.20)
+	grass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.25, 0.37, 0.14)
+	stone.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	const W := 5.4
+	const H := 3.5
+	for k in kinds.size():
+		var kind: String = kinds[k]
+		var rides := BattleView.MESHES.has(kind)
+		var m := MultiMesh.new()
+		m.transform_format = MultiMesh.TRANSFORM_3D
+		m.use_custom_data = true
+		m.use_colors = true
+		m.mesh = MeshKit.soldier(kind) if rides else Fauna.model("wildhorse" if kind == "horse" else kind)
+		m.instance_count = 1
+		m.set_instance_color(0, Color.WHITE)
+		var tall := m.mesh.get_aabb().size.y
+		var long := m.mesh.get_aabb().size.z
+		var size := minf(2.75 / tall, 4.3 / long)
+		var at := Vector3((k % 4 - 1.5) * W, (0.5 - k / 4) * H - 1.3, 0)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = m
+		mi.material_override = mat
+		mi.position = at
+		mi.rotation.y = PI * 0.5 + 0.16
+		mi.scale = Vector3.ONE * size
+		mi.custom_aabb = AABB(Vector3(-9, -3, -9), Vector3(18, 14, 18))
+		add_child(mi)
+		var strip := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(W - 0.12, 0.05, 2.4)
+		strip.mesh = box
+		strip.material_override = grass
+		strip.position = at + Vector3(0, -0.03, 0)
+		add_child(strip)
+		var pebbles := MultiMesh.new()
+		pebbles.transform_format = MultiMesh.TRANSFORM_3D
+		var ball := BoxMesh.new()
+		ball.size = Vector3(0.34, 0.012, 0.09)
+		pebbles.mesh = ball
+		pebbles.instance_count = 14
+		var pi_ := MultiMeshInstance3D.new()
+		pi_.multimesh = pebbles
+		pi_.material_override = stone
+		pi_.position = at
+		pi_.custom_aabb = AABB(Vector3(-W, -1, -3), Vector3(W * 2, 2, 6))
+		add_child(pi_)
+		var s := Gait.of(Outfits.rides(kind) if rides else kind)
+		var c43 := Gait._cards()
+		var row := Beasts.set_of(Outfits.rides(kind) if rides else kind)
+		var v := []
+		for q in 3:
+			v.append(s[q] / absf(c43.get_pixel(3 + q, row).a))
+		zoo.append([m, s, pebbles, W * 0.5 - 0.25, 0.2 * k, 0.0, v, size, 0.0, 0.0])
+	cam = Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = H * 2.0 + 0.3
+	add_child(cam)
+	cam.position = Vector3(0, 2.4, 14)
+	cam.look_at(Vector3(0, 0, 0))
+
+func _zoo_step(d: float) -> void:
+	film_t += d
+	for k in zoo.size():
+		var z: Array = zoo[k]
+		var t := film_t - (k % 4) * 0.15
+		var v: Array = z[6]
+		# metres of the model a second
+		var fast := 0.0
+		if t > 4.4:
+			fast = lerpf(fast, v[0], smoothstep(4.4, 5.0, t))
+			fast = lerpf(fast, v[1], smoothstep(7.2, 7.8, t))
+			fast = lerpf(fast, v[2], smoothstep(9.8, 10.6, t))
+			fast = lerpf(fast, 0.0, smoothstep(12.8, 13.8, t))
+		var want := 0.0 if fast < v[0] * 0.2 else (0.36 if fast < v[0] * 1.3 else (1.0 if fast < v[1] * 1.12 else 1.6))
+		z[5] = move_toward(z[5], want, d * (1.6 if want > 0.4 or z[5] > 0.4 else 1.0))
+		var ground := fast * d
+		z[4] = fposmod(z[4] + Gait.stride(ground, fast, z[5], z[1]), 1.0)
+		z[8] += ground * z[7]
+		var c := Color(z[4], z[5], 0.0, 0.0)
+		var eats := smoothstep(1.2, 1.8, t) * (1.0 - smoothstep(3.6, 4.2, t))
+		if eats > 0.0:
+			c.a = 20.0 + 0.95 * eats
+		if t > 14.2 and t < 15.6:
+			c.b = clampf((t - 14.2) / 1.4, 0.002, 0.99)
+		var m: MultiMesh = z[0]
+		m.set_instance_transform(0, Transform3D.IDENTITY)
+		m.set_instance_custom_data(0, c)
+		var pebbles: MultiMesh = z[2]
+		var wide: float = z[3] * 2.0
+		for q in pebbles.instance_count:
+			var x := fposmod(q * wide / 7.0 * 1.0 + (q % 3) * 0.23 + z[8], wide) - wide * 0.5
+			pebbles.set_instance_transform(q, Transform3D(Basis.IDENTITY, Vector3(x, 0.006, -0.9 + 1.8 * fmod(q * 0.618, 1.0))))
+	get_viewport().get_texture().get_image().save_jpg(out + "/f_%04d.jpg" % frame, 0.93)
+	if film_t > 16.4:
 		get_tree().quit()
 
 ## every wild beast, two by two (--only=beasts)
@@ -322,6 +490,9 @@ var troop_mode := false
 var troop_shot := 0
 func _process(_d: float) -> void:
 	frame += 1
+	if not zoo.is_empty():
+		_zoo_step(_d)
+		return
 	if not film.is_empty():
 		_film_step(_d)
 		return

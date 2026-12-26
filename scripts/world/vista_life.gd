@@ -26,6 +26,7 @@ func setup(v: Vista, road: Array) -> void:
 		_len.append(acc)
 	_mat = ShaderMaterial.new()
 	_mat.shader = load("res://shaders/soldier.gdshader")
+	_mat.set_shader_parameter("steps", true)
 	var look: Dictionary = v.spec.get("look", {})
 	_mat.set_shader_parameter("team0", Aspetto.colour(look) if not look.is_empty() else v.spec.get("camp_col", Color(0.16, 0.3, 0.72)))
 	if not look.is_empty():
@@ -35,6 +36,7 @@ func setup(v: Vista, road: Array) -> void:
 		var ink := ShaderMaterial.new()
 		ink.shader = load("res://shaders/soldier_ink.gdshader")
 		ink.set_shader_parameter("width", 0.025)
+		ink.set_shader_parameter("steps", true)
 		_mat.next_pass = ink
 
 func _group(kind: String, lod: int) -> Dictionary:
@@ -69,6 +71,8 @@ func _one(kind: String, lod: int, f: Dictionary) -> Dictionary:
 	f["g"] = g
 	f["k"] = g["used"]
 	f["id"] = fmod((folk.size() + 1) * 0.6180339, 1.0)
+	f["foot"] = f["id"]
+	f["strides"] = Gait.of(Outfits.rides(kind))
 	g["used"] = int(g["used"]) + 1
 	folk.append(f)
 	return f
@@ -142,10 +146,11 @@ func _process(delta: float) -> void:
 		var cheer := 0.0
 		match f["mode"]:
 			"stand":
-				# he is written once: the shader keeps him breathing
+				# once he has settled he is not written any more: the shader keeps him breathing
 				p = f["p"]
 				yaw = f["yaw"]
-				f["mode"] = "still"
+				if float(f.get("gait", 0.0)) <= 0.0 and float(f.get("in", 1.0)) == (1.0 if f.get("sits", false) else 0.0):
+					f["mode"] = "still"
 			"road":
 				if float(f.get("wait", 0.0)) > 0.0:
 					f["wait"] = float(f["wait"]) - dt
@@ -200,9 +205,28 @@ func _process(delta: float) -> void:
 				cheer = 8.0
 				if float(f["t"]) <= 0.0:
 					f["mode"] = "stand"
+		# his steps go by the ground he covers; he stops, sits, turns and cheers by degrees
+		var spot := _ground(p)
+		var first: bool = not f.has("gait")
+		var gone: float = 0.0 if first else minf(Vector2(spot.x - f["spot"].x, spot.z - f["spot"].z).length(), 0.5)
+		var strides: PackedFloat32Array = f["strides"]
+		var fast := float(f.get("v", 0.0)) / S if mv > 0.0 else 0.0
+		var gait: float = Gait.pace(fast, strides, float(f.get("gait", 0.0)))
+		if not first:
+			gait = move_toward(float(f["gait"]), gait, dt * 3.0)
+			yaw = lerp_angle(float(f["faced"]), yaw, 1.0 - exp(-9.0 * dt))
+		f["gait"] = gait
+		f["spot"] = spot
+		f["faced"] = yaw
+		f["foot"] = fposmod(float(f["foot"]) + Gait.stride(gone / S, fast, gait, strides), 1.0)
+		var state := 16.0 if f.get("sits", false) and mv < 0.05 else cheer
+		var into: float = (1.0 if state > 0.0 else 0.0) if first else move_toward(float(f["in"]), 1.0 if state > 0.0 and gait < 0.3 else 0.0, dt * 2.6)
+		if state > 0.0:
+			f["state"] = state
+		f["in"] = into
 		var mm: MultiMesh = f["g"]["mm"]
-		mm.set_instance_transform(int(f["k"]), Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * S), _ground(p)))
-		mm.set_instance_custom_data(int(f["k"]), Color(f["id"], mv, 0.0, float(f.get("team", 0.0)) + (16.0 if f.get("sits", false) and mv < 0.05 else cheer)))
+		mm.set_instance_transform(int(f["k"]), Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * S), spot))
+		mm.set_instance_custom_data(int(f["k"]), Color(f["foot"], gait, 0.0, float(f.get("team", 0.0)) + (float(f["state"]) + into * 0.95 if into > 0.0 else 0.0)))
 
 func _hide(f: Dictionary) -> void:
 	(f["g"]["mm"] as MultiMesh).set_instance_transform(int(f["k"]), Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3(0, -400, 0)))

@@ -105,6 +105,8 @@ static func _pump() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	while not _queue.is_empty():
 		await tree.process_frame
+		while HeroFigure.busy:
+			await tree.process_frame
 		var batch: Array = []
 		for k in mini(4, _queue.size()):
 			var job: Dictionary = _queue.pop_front()

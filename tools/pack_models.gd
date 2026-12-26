@@ -48,11 +48,11 @@ func _initialize() -> void:
 			# which other parts hide each point (tools/men/layers.py)
 			parts[h["name"]].append(f.get_buffer(verts * 8).to_int64_array())
 		if h.has("pivots"):
-			# limb -> (height, depth) of its joint
+			# (height, depth) of the joints of the back: hips, loin, chest
 			var piv := PackedVector2Array()
-			piv.resize(8)
-			for limb in h["pivots"]:
-				piv[int(limb)] = Vector2(float(h["pivots"][limb][0]), float(h["pivots"][limb][1]))
+			for k in h["pivots"].size():
+				var q: Array = h["pivots"][str(k + 1)]
+				piv.append(Vector2(float(q[0]), float(q[1])))
 			parts[String(h["name"]).get_slice("/", 0) + "/pivots"] = piv
 	pack.parts = parts
 	DirAccess.make_dir_recursive_absolute(args[1].get_base_dir())

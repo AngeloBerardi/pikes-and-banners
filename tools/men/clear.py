@@ -2,7 +2,7 @@
 shield is strapped along the forearm and stays off the legs and the face, the weapon passes beside the
 body, skirts are carried by panels that the thighs push, cloaks hang behind, the scabbard beside.
 How much room everything takes is measured on the real soldiers (envelope.py), kind by kind of weapon."""
-import numpy as np, body as B, envelope as V
+import numpy as np, anatomy as An, body as B, envelope as V
 from scipy.ndimage import gaussian_filter1d
 BI=B.BI; UP=np.array([0,1.,0])
 def unit(v): return v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-9)
@@ -20,6 +20,7 @@ def nearest(X,S,N,far=.09,deep_=.26):
     F,n=X.shape[:2]; x=X.astype(np.float32); s_=S.astype(np.float32); d=((x**2).sum(2)[:,:,None]+(s_**2).sum(2)[:,None]-2*x@s_.transpose(0,2,1)); i=d.argmin(2); f=np.arange(F)[:,None]; q=S[f,i]; m=N[f,i]; e=X-q; h=(e*m).sum(2); lat=np.linalg.norm(e-m*h[...,None],axis=2); return np.where((lat<far)&(h>-deep_),-h,-9.),m
 class Clear:
     def __init__(s,rig):
+        s.arms={m:An.Arm(rig.pos,rig.grip(m),m) for m in 'lr'}
         s.r=rig; s.P=rig.P; s.pos=rig.pos; s.g={m:rig.grip(m) for m in 'lr'}; s.E=V.load(); s.kit='sword'; s._m={}
         J=np.asarray(rig.pos); fist={m:s.g[m][0] for m in 'lr'}; s.fr={k:V.frame(J,k,fist) for k in V.LIMBS}; s.bone={k:v[1] for k,v in V.LIMBS.items()}
         from scipy.spatial import cKDTree
@@ -58,9 +59,49 @@ class Clear:
     def fist(s,D,p,m):
         g,a,d,n=s.g[m]; k=BI['hand_'+m]; H=D[:,k]; return mv(H,g-s.pos[k])+p[:,k],H@a,H@d,H@n
     def place(s,D,p,m,G,H,pole):
-        u,l,h=(BI[x+m] for x in('upperarm_','lowerarm_','hand_')); P=s.pos; g=s.g[m][0]; lu=np.linalg.norm(P[l]-P[u]); lf=np.linalg.norm(P[h]-P[l]); S=p[:,u]; wr=G-mv(H,g-P[h]); d=wr-S; L=np.linalg.norm(d,axis=1); L2=np.clip(L,.09,lu+lf-.004); d=d/np.maximum(L,1e-6)[:,None]; wr=S+d*L2[:,None]
-        e=pole-d*(pole*d).sum(1,keepdims=True); e=unit(e); ca=np.clip((lu*lu+L2*L2-lf*lf)/(2*lu*L2),-1,1); E=S+(d*ca[:,None]+e*np.sqrt(1-ca*ca)[:,None])*lu
-        D[:,u]=arcs(mv(D[:,u],P[l]-P[u]),E-S)@D[:,u]; p[:,l]=E; D[:,l]=arcs(mv(D[:,l],P[h]-P[l]),wr-E)@D[:,l]; p[:,h]=wr; D[:,h]=H
+        """the arm as a real one goes there: the elbow folds as a hinge, the forearm turns with the hand"""
+        a=s.arms[m]; S=p[:,a.u]; W=G-mv(H,a.g0); d=W-S; L=np.linalg.norm(d,axis=1); W=S+d*(np.clip(L,.09,a.lu+a.lf-.004)/np.maximum(L,1e-6))[:,None]
+        E,Du,Df,_,_,_,_=a.solve(S,W,pole,H); D[:,a.u]=Du; p[:,a.l]=E; D[:,a.l]=Df; p[:,a.h]=W; D[:,a.h]=H
+    def true(s,D,p,m):
+        """the same arm, just where it is, with its bones turned as they must be"""
+        a=s.arms[m]; S=p[:,a.u]; W=p[:,a.h]; d=An.unit(W-S); e=p[:,a.l]-S; e=e-d*(e*d).sum(1,keepdims=True); far=np.linalg.norm(e,axis=1)>.02; hu=mv(D[:,a.u],a.h0); e=np.where(far[:,None],e,np.cross(d,hu)); _,Du,Df,_,_,_,_=a.solve(S,W,e,D[:,a.h]); D[:,a.u]=Du; D[:,a.l]=Df
+    def posture(s,D,p,m,G,H,E,loop,roll,flip=False,edged=False):
+        """the easiest way of holding the hand there: where the elbow goes (all round the line from the shoulder to the
+        wrist) and how the fist turns round what it holds (roll: 0 not at all .. 1 as it likes; flip: also the other
+        way up), the best path through the whole movement"""
+        a=s.arms[m]; F=len(G); T=D[:,a.c]; S=p[:,a.u]; NS=24; rs=np.zeros(1) if roll<=0 else np.linspace(-np.pi,np.pi,24,endpoint=False); NR=len(rs); best=None; body=tuple(x for x in TRUNK if x!='clav_'+m)
+        for fl in((0,1) if flip else (0,)):
+            H1=np.einsum('fij,fjk->fik',rotv(mv(H,a.d0)*np.pi),H) if fl else H; C=np.zeros((F,NR,NS)); ax=mv(H1,a.a0); sw=np.arange(NS)*2*np.pi/NS; keep=[]
+            for i,r in enumerate(rs):
+                Hr=np.einsum('fij,fjk->fik',An.about(ax,np.full(F,r)),H1); W=G-mv(Hr,a.g0); d=unit(W-S); e0=unit(E-d*(E*d).sum(1,keepdims=True)); X=[]
+                for k,q in enumerate(sw):
+                    e=mv(An.about(d,np.full(F,q)),e0); C[:,i,k]=a.strain(S,W,e,Hr,T)+.10*(1-np.cos(q))*2; El=a.solve(S,W,e,Hr)[0]; X+=[El,El*.55+W*.45]
+                X=np.stack(X,1); dd,_=s.deep(D,p,X,body); dd=np.maximum(dd+.02,0).reshape(F,NS,2).max(2); C[:,i]+=(dd/.035)**2+(.25*(np.degrees(r)/30)**2 if 0<roll<1 else (.45 if edged else .06)*(1-np.cos(r)))
+            C=np.minimum(C,300)+(.15 if fl else 0)
+            # the way through time, never a leap (a loop is gone round twice)
+            js=np.minimum(np.abs(np.arange(NS)[:,None]-np.arange(NS)[None]),NS-np.abs(np.arange(NS)[:,None]-np.arange(NS)[None]))*360/NS; dr=np.abs(np.degrees(rs)[:,None]-np.degrees(rs)[None]); dr=np.minimum(dr,360-dr); cs=(js/16.)**2; cr=(dr/14.)**2; N=F*(2 if loop else 1); V=C[0].copy(); bk=[]
+            for f in range(1,N):
+                A=V[:,:,None]+cs[None]; ks=A.argmin(1); V1=A.min(1); A=V1[:,None,:]+cr[:,:,None]; kr=A.argmin(0); V=A.min(0)+C[f%F]; bk.append((ks,kr))
+            r,k=np.unravel_index(V.argmin(),V.shape); way=[(r,k)]
+            for ks,kr in bk[::-1]: r=kr[r,k]; k=ks[r,k]; way.append((r,k))
+            way=np.array(way[::-1])[-F:] if not loop else np.array(way[::-1])[F//2:F//2+F]; way=np.roll(way,F//2,0) if loop else way; tot=C[np.arange(F),way[:,0],way[:,1]].mean()
+            if best is None or tot<best[0]: best=(tot,H1,ax,rs[way[:,0]],sw[way[:,1]])
+        _,H1,ax,ra,sa=best; un=lambda x:np.unwrap(np.r_[x,x[:1]])[:F] if loop else np.unwrap(x)
+        def soft(x):
+            x=un(x)
+            if not loop: return smooth(x,1.2,False)
+            turn=np.round((x[-1]-x[0])/(2*np.pi))*2*np.pi; lin=turn*np.arange(F)/F; return smooth(x-lin,1.2,True)+lin
+        ra=soft(ra); sa=soft(sa); Hr=np.einsum('fij,fjk->fik',An.about(ax,ra),H1); W=G-mv(Hr,a.g0); d=unit(W-S); e0=unit(E-d*(E*d).sum(1,keepdims=True)); return Hr,mv(An.about(d,sa),e0)*.25
+    def wrists(s,D,p,m,H,part,lim=1.):
+        """the hand brought back to where a wrist can go"""
+        a=s.arms[m]; F=unit(p[:,a.h]-p[:,a.l]); fl,dv=a.wrist(F,H); g=np.radians; f1=np.clip(fl,g(An.FLEX[0]*lim),g(An.FLEX[1]*lim)); d1=np.clip(dv,g(An.DEV[0]*lim),g(An.DEV[1]*lim)); back=(mv(H,a.d0)*F).sum(1)<.05
+        t=unit(a.d0-np.tan(f1)[:,None]*a.n0-np.tan(d1)[:,None]*a.a0); c=np.cross(mv(H,t),F); n=np.linalg.norm(c,axis=1); an=np.arctan2(n,(mv(H,t)*F).sum(1)); on=(np.abs(f1-fl)+np.abs(d1-dv)>1e-4)|back; return np.einsum('fij,fjk->fik',rotv(c/np.maximum(n,1e-6)[:,None]*np.where(on,an*part,0)[:,None]),H)
+    def palms(s,D,p,m,H,part):
+        """the hand turned back round the forearm to where a forearm can turn it"""
+        a=s.arms[m]; F=unit(p[:,a.h]-p[:,a.l]); U=unit(p[:,a.l]-p[:,a.u]); h=mv(D[:,a.u],a.h0); h=unit(h-F*(h*F).sum(1,keepdims=True)); pr=a.pron(F,h,H); g=np.radians; return np.einsum('fij,fjk->fik',An.about(F,a.sg*(np.clip(pr,g(An.PRON[0]),g(An.PRON[1]))-pr)*part),H)
+    def lean(s,D,p,m,G,H,E,by=.12):
+        """the elbow a step toward where the arm complains less"""
+        a=s.arms[m]; S=p[:,a.u]; W=G-mv(H,a.g0); d=unit(W-S); T=D[:,a.c]; e=E-d*(E*d).sum(1,keepdims=True); q=np.full(len(G),by); P_=[a.strain(S,W,mv(An.about(d,q*x),e),H,T) for x in(-1,0,1)]; w=np.where(P_[0]<P_[1]-1e-3,-1.,0.); w=np.where((P_[2]<P_[1]-1e-3)&(P_[2]<P_[0]),1.,w); return mv(An.about(d,w*by),e)
     # ------------------------------------------------ arms, shield, weapon
     def strap(s,D,p,phi=0.,tilt=.17,off=0.,lie=None):
         """the shield along the left forearm: its back to the arm, its top up. phi turns it round the arm, tilt takes it
@@ -149,6 +190,13 @@ class Clear:
         for m in 'lr':
             G,_,_,_=s.fist(D,p,m); k=BI['hand_'+m]; st[m]=[G.copy(),D[:,k].copy(),unit(p[:,BI['lowerarm_'+m]]-p[:,BI['upperarm_'+m]])*.25]
         if shield and 'l' not in free: up=st['l'][0][:,1]-p[:,BI['spine_03'],1]; st['l'][0][:,1]-=.10*ss(-.22,.02,up)*(1-(lie if lie is not None else 0))           # the rim below the eyes
+        # first of all, an arm at ease
+        round_=s.kit in('spear','pike','throw','lancer'); held_o=far is not None
+        if blade is not None: loc_=np.einsum('fji,fjk->fik',st[main][1],blade[1])
+        for m in 'lr':
+            if m in free: continue
+            r=(1. if round_ or loop or lie is not None else .5) if m==main and blade is not None else 1.; H,E=s.posture(D,p,m,*st[m],loop,r,flip=held_o and m==o and s.kit not in('gun','horsegun'),edged=m==main and not round_); st[m][1]=H; st[m][2]=E; s.place(D,p,m,*st[m])
+        if blade is not None: blade=(blade[0],np.einsum('fij,fjk->fik',st[main][1],loc_))
         G0={m:st[m][0].copy() for m in 'lr'}; H0={m:st[m][1].copy() for m in 'lr'}; far0=far; fr_=None if far is None else np.full(F,float(far)); phi=np.zeros(F); tilt=np.full(F,.17); off=np.zeros(F); held=None
         if blade is not None:
             pts,Rw=blade; loc=np.einsum('fji,fjk->fik',H0[main],Rw); y0,y1=pts[:,1].min(),pts[:,1].max(); rod=np.stack([np.zeros(48),np.linspace(y0,y1,48),np.zeros(48)],1); allp=np.vstack([pts,rod]); np_=len(pts)
@@ -168,8 +216,13 @@ class Clear:
             du,nu=s.deep(D,p,Xu,('hips','belly','waist','chest','head'),-.012); du,nu=most((du,nu),others(Xu,.0)); d=np.maximum(d,0); du=np.maximum(du,0)
             c=n*d[...,None]; w=ss(.0,1.,t); i=(d*w).argmax(1); G+=.55*c[q,i]*w[i][:,None]; w=1-ss(.2,1.05,t); i=(d*w).argmax(1); E+=2.2*c[q,i]*w[i][:,None]; i=du.argmax(1); E+=2.0*nu[q,i]*du[q,i][:,None]; G+=.12*nu[q,i]*du[q,i][:,None]
             # the hand goes on from the forearm, as far as may be: a wrist does not break
+            E=E+(s.lean(D,p,m,G,H,E)-E)*.5; armed=(m==main and blade is not None) or two; H=s.wrists(D,p,m,H,.30 if armed else .6)
+            if not armed or lie is not None:
+                # an empty hand, or that of one who falls, goes where the arm can take it
+                H=s.palms(D,p,m,H,.6 if not armed else .4); a=s.arms[m]; T=D[:,a.c]; S=p[:,a.u]; hard=np.clip(a.strain(S,G-mv(H,a.g0),E,H,T)-1.,0,6)/6; ease=S+mv(T,np.array([-a.sg*.10,-.36,-.24])); G=G+(ease-G)*(.10*hard)[:,None]
+            st[m][1]=H
             hd=mv(D[:,BI['hand_'+m]],s.g[m][2]); fw=unit(p[:,BI['hand_'+m]]-p[:,BI['lowerarm_'+m]]); bent=ss(.45,-.2,(hd*fw).sum(1)); E+=(p[:,BI['hand_'+m]]-hd*.27-p[:,BI['lowerarm_'+m]])*.10*bent[:,None]
-            l=np.linalg.norm(E,axis=1,keepdims=True); st[m][2]=E*np.minimum(1,.5/np.maximum(l,1e-6))
+            st[m][0]=G; l=np.linalg.norm(E,axis=1,keepdims=True); st[m][2]=E*np.minimum(1,.5/np.maximum(l,1e-6))
         for k in range(steps):
             for m in 'lr':
                 if m not in free: arm(m,k)
@@ -192,14 +245,17 @@ class Clear:
                     if not side.any(): continue
                     dd=np.where(side,d,0); i=dd.argmax(1); c=n[q,i]*dd[q,i][:,None]; rr=X[q,i]-G; L=np.maximum((rr*rr).sum(1),1e-4); lever=ss(.10,.30,np.sqrt(L)); w=np.cross(rr,c)/np.maximum(L,.04)[:,None]*(.62*lever)[:,None]; H=np.einsum('fij,fjk->fik',rotv(w),H); G=G+c*(.62*(1-.65*lever))[:,None]
                 # he gives way, he does not turn his weapon about
-                rv=Ro.from_matrix(np.einsum('fij,fkj->fik',H,H0[main])).as_rotvec(); l=np.linalg.norm(rv,axis=1); mx=.55 if lie is None else .55+1.1*lie; H=np.where((l>mx)[:,None,None],np.einsum('fij,fjk->fik',rotv(rv*(mx/np.maximum(l,1e-6))[:,None] if np.ndim(mx) else rv*(mx/np.maximum(l,1e-6))[:,None]),H0[main]),H); g_=G-G0[main]; l=np.linalg.norm(g_,axis=1); mx=.24 if lie is None else .24+.3*lie; G=G0[main]+g_*np.minimum(1,mx/np.maximum(l,1e-6))[:,None]
+                rv=Ro.from_matrix(np.einsum('fij,fkj->fik',H,H0[main])).as_rotvec(); l=np.linalg.norm(rv,axis=1); mx=.62 if lie is None else .75+1.6*lie; H=np.where((l>mx)[:,None,None],np.einsum('fij,fjk->fik',rotv(rv*(mx/np.maximum(l,1e-6))[:,None] if np.ndim(mx) else rv*(mx/np.maximum(l,1e-6))[:,None]),H0[main]),H); g_=G-G0[main]; l=np.linalg.norm(g_,axis=1); mx=.24 if lie is None else .30+.45*lie; G=G0[main]+g_*np.minimum(1,mx/np.maximum(l,1e-6))[:,None]
                 st[main][0]=G; st[main][1]=H; Rn=np.einsum('fij,fjk->fik',H,loc)
                 if far is not None and o not in free:
                     yy=Rn[:,:,1]
                     if far0<0 and lie is None:
                         # both hands work before the chest: the one on the butt slides up the shaft rather than go behind him
                         b=BI['spine_03']; hz=lambda q:np.einsum('fji,fj->fi',D[:,b],q-p[:,b])[:,2]; G=G+D[:,b,:,2]*np.minimum(-.10-hz(G),0)[:,None]*.35; st[main][0]=G; a_=hz(G); sl=np.einsum('fj,fj->f',D[:,b,:,2],yy); w_=np.where(sl<-.05,np.clip((-.12-a_)/np.minimum(sl,-.05),far0,-.13),far0); fr_=smooth(np.maximum(w_,far0),1.2,loop)
-                    st[o][0]=G+yy*fr_[:,None]; held=st[o][0].copy(); a=np.einsum('fij,j->fi',st[o][1],s.g[o][1]); sg=np.sign((a*yy).sum(1))[:,None]; st[o][1]=np.einsum('fij,fjk->fik',arcs(a,yy*sg),st[o][1])
+                    st[o][0]=G+yy*fr_[:,None]; held=st[o][0].copy(); a=np.einsum('fij,j->fi',st[o][1],s.g[o][1]); sg=np.sign((a*yy).sum(1))[:,None]
+                    # a shaft may lie a little askew across the palm (20 degrees), and he takes hold of it anew where he now stands
+                    c=np.cross(a,yy*sg); n=np.linalg.norm(c,axis=1); an=np.arctan2(n,(a*yy*sg).sum(1)); st[o][1]=np.einsum('fij,fjk->fik',rotv(c/np.maximum(n,1e-6)[:,None]*np.maximum(an-.35,0)[:,None]),st[o][1])
+                    if k in(16,34): H_,E_=s.posture(D,p,o,*st[o],loop,1.,flip=s.kit not in('gun','horsegun')); st[o][1]=H_; st[o][2]=E_; H0[o]=H_.copy()
             if k in SOOTHE and k<steps-6:
                 # no jerks: what he gives way is spread over the frames before and after
                 sig=SOOTHE[k]
@@ -213,9 +269,28 @@ class Clear:
             if m in free: continue
             G,H,E=st[m]; s.place(D,p,m,G,H,E); rv=Ro.from_matrix(np.einsum('fij,fkj->fik',H,H0[m])).as_rotvec(); G=G0[m]+smooth(G-G0[m],sg,loop); H=np.einsum('fij,fjk->fik',rotv(smooth(rv,sg,loop)),H0[m]); S=p[:,BI['upperarm_'+m]]; dr=unit(p[:,BI['hand_'+m]]-S); e=p[:,BI['lowerarm_'+m]]-S; e=e-dr*(e*dr).sum(1,keepdims=True); e=smooth(e,1.2 if lie is None else 2.2,loop); st[m]=[G,H,e*.5/np.maximum(np.linalg.norm(e,axis=1,keepdims=True),1e-4)]
         for m in 'lr':
-            if m not in free: s.place(D,p,m,*st[m])
+            if m in free:
+                s.true(D,p,m)
+                if m!=main or s.kit=='plain':
+                    # what this hand does it does just there: only the hand itself is turned to where the wrist can go
+                    G=s.fist(D,p,m)[0]; H=D[:,BI['hand_'+m]].copy(); H1=H; E=p[:,BI['lowerarm_'+m]]-p[:,BI['upperarm_'+m]]; T=D[:,BI['spine_03']]
+                    for _ in range(5): H1=s.wrists(D,p,m,s.palms(D,p,m,H1,.7),.7); E=s.lean(D,p,m,G,H1,E); s.place(D,p,m,G,H1,E)
+                    rv=smooth(Ro.from_matrix(np.einsum('fij,fkj->fik',H1,H)).as_rotvec(),.8,loop); s.place(D,p,m,G,np.einsum('fij,fjk->fik',rotv(rv),H),smooth(E,.8,loop))
+                continue
+            # and no hand is quicker than a hand can be
+            G=st[m][0]; T=D[:,BI['spine_03']]; C=p[:,BI['spine_03']]; L=np.einsum('fji,fj->fi',T,G-C)
+            for _ in range(40):
+                v=np.linalg.norm((np.roll(L,-1,0)-L) if loop else np.diff(L,axis=0,append=L[-1:]),axis=1); far_=np.maximum(v-.34,0)
+                if far_.max()<.01: break
+                w=smooth(np.clip(np.maximum(far_,np.roll(far_,1) if loop else np.r_[0,far_[:-1]])*14,0,1),1.2,loop)[:,None]; w=np.clip(w*1.6,0,1); L=L*(1-w)+smooth(L,1.4,loop)*w
+            st[m][0]=C+mv(T,L); s.place(D,p,m,*st[m])
+            if lie is not None or not ((m==main and blade is not None) or far is not None or main=='l'):
+                # the last word is the arm's; who falls lets what he holds turn in his hand
+                H=st[m][1]
+                for _ in range(4): H=s.wrists(D,p,m,s.palms(D,p,m,H,.8),.8); s.place(D,p,m,st[m][0],H,st[m][2])
+                rv=smooth(Ro.from_matrix(np.einsum('fij,fkj->fik',H,H0[m])).as_rotvec(),.7,loop); s.place(D,p,m,st[m][0],np.einsum('fij,fjk->fik',rotv(rv),H0[m]),st[m][2])
         if shield: R,T,_=s.strap(D,p,phi,tilt,off,lie); out['shield']=(R,T)
-        if blade is not None: out['blade']=np.einsum('fij,fjk->fik',D[:,BI['hand_'+main]],loc)
+        if blade is not None: out['blade']=np.einsum('fij,fjk->fik',st[main][1],loc)
         return out
 SOOTHE={9:1.8,18:1.5,27:1.2,35:1.0,41:.8}
 # ---------------------------------------------------------------- cloth that hangs: skirts and cloaks
