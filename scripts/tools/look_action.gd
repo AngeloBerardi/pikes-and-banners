@@ -116,7 +116,7 @@ func _run() -> void:
 	get_tree().quit()
 
 ## the shock of two lines on foot and of a wedge of knights, a picture for each frame, to be sewn into a film
-## (`--fixed-fps 20 -- --action=DIR --only=film`)
+## (`--fixed-fps 20 -- --action=DIR --only=film [--hour=18.6]`)
 func _film() -> void:
 	Settings.quality = 1
 	var b := await _open([["swords", 36], ["knights", 12]], [["militia", 36], ["spears", 18]])
@@ -152,13 +152,19 @@ func _film() -> void:
 	b.paused = false
 	b.speed = 1.0
 	Settings.drama = false
+	# --hour=18.6: at that hour, looking nearly into the sun
+	var yaw := 0.75
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--hour="):
+			b.view.set_hour(a.trim_prefix("--hour=").to_float())
+			yaw = atan2(-Look.sun_to.x, -Look.sun_to.z) + 0.35
 	for q in 210:
 		b.peek_t = 0.0
 		b.flying = false
 		var at: Vector2 = r[foe].pos
 		b.pivot = b.pivot.lerp(Vector3(at.x, 0, at.y), 1.0 if q == 0 else 0.05)
 		b.dist = lerpf(26.0, 15.0, smoothstep(0.0, 90.0, q))
-		b.yaw = 0.75 + q * 0.0022
+		b.yaw = yaw + q * 0.0022
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_jpg(out + "/f_%04d.jpg" % q, 0.92)

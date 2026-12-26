@@ -55,24 +55,29 @@ vec4 air_fog(vec3 wpos, vec3 cam) {
 
 void light() {
 	float nl = dot(NORMAL, LIGHT);
-	// painted cel light: every surface has a lit tone and a shade tone, with one short clean step
-	// between them (the soft width of each material is kept, only tightened)
-	float band = smoothstep(AIR_EDGE - AIR_SOFT * 0.42, AIR_EDGE + AIR_SOFT * 0.42, nl);
-	float cast_s = smoothstep(0.32, 0.68, ATTENUATION);
-	float lit = band * cast_s * (1.0 - air_cld);
-	// the shade of a colour is its own: deeper and a little richer, as a painter mixes it, never grey
-	vec3 a = max(ALBEDO, vec3(0.003));
-	float al = dot(a, vec3(0.3, 0.55, 0.15));
-	vec3 rich = clamp(max(mix(vec3(al), a, 1.32), vec3(0.0)) / a, vec3(0.6), vec3(1.65));
-	vec3 col = mix(shade_col * mix(vec3(1.0), rich, 0.85), sun_col, lit);
-	// only a whisper of form inside each tone: flat colour reads as paint
-	col *= 0.95 + 0.07 * clamp(nl, 0.0, 1.0) * lit + 0.04 * (1.0 - lit) * clamp(nl + 1.0, 0.0, 1.0);
-	float f = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	col += rim_col * smoothstep(0.55, 0.85, f) * (0.1 + 0.9 * lit) * AIR_RIM * 0.8;
+	if (!LIGHT_IS_DIRECTIONAL) {
+		// a fire or a lamp only adds its own glow, near it: the tones below belong to the sun alone
+		DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (0.3 + 0.7 * clamp(nl, 0.0, 1.0)) * 0.3183;
+	} else {
+		// painted cel light: every surface has a lit tone and a shade tone, with one short clean step
+		// between them (the soft width of each material is kept, only tightened)
+		float band = smoothstep(AIR_EDGE - AIR_SOFT * 0.42, AIR_EDGE + AIR_SOFT * 0.42, nl);
+		float cast_s = smoothstep(0.32, 0.68, ATTENUATION);
+		float lit = band * cast_s * (1.0 - air_cld);
+		// the shade of a colour is its own: deeper and a little richer, as a painter mixes it, never grey
+		vec3 a = max(ALBEDO, vec3(0.003));
+		float al = dot(a, vec3(0.3, 0.55, 0.15));
+		vec3 rich = clamp(max(mix(vec3(al), a, 1.32), vec3(0.0)) / a, vec3(0.6), vec3(1.65));
+		vec3 col = mix(shade_col * mix(vec3(1.0), rich, 0.85), sun_col, lit);
+		// only a whisper of form inside each tone: flat colour reads as paint
+		col *= 0.95 + 0.07 * clamp(nl, 0.0, 1.0) * lit + 0.04 * (1.0 - lit) * clamp(nl + 1.0, 0.0, 1.0);
+		float f = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+		col += rim_col * smoothstep(0.55, 0.85, f) * (0.1 + 0.9 * lit) * AIR_RIM * 0.8;
 #ifdef AIR_TRANS
-	// leaves glow when the sun is behind them
-	float back = pow(clamp(dot(VIEW, -LIGHT), 0.0, 1.0), 3.0);
-	col += sun_col * vec3(0.9, 1.0, 0.45) * back * cast_s * AIR_TRANS;
+		// leaves glow when the sun is behind them
+		float back = pow(clamp(dot(VIEW, -LIGHT), 0.0, 1.0), 3.0);
+		col += sun_col * vec3(0.9, 1.0, 0.45) * back * cast_s * AIR_TRANS;
 #endif
-	DIFFUSE_LIGHT += col;
+		DIFFUSE_LIGHT += col;
+	}
 }

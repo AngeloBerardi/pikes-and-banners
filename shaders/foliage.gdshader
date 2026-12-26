@@ -5,6 +5,7 @@ render_mode cull_disabled, ambient_light_disabled, specular_disabled;
 #define AIR_RIM 0.22
 #define AIR_TRANS 0.24
 #include "res://shaders/air.gdshaderinc"
+#include "res://shaders/paint.gdshaderinc"
 // Trees, bushes, crops and stones drawn with MultiMesh. Crowns are made of leaf cards that always
 // face the camera, lit with the rounded normal of the whole crown, so a tree reads as a few soft
 // masses of leaves.
@@ -125,15 +126,24 @@ void fragment() {
 			// bark: long furrows; on the birch, dark scars across a pale skin
 			float around = atan(rest_p.x, rest_p.z);
 			float pale = smoothstep(0.42, 0.60, min(col.r, min(col.g, col.b)));
-			float furrow = texture(noise_tex, vec2(around * 0.32, rest_p.y * 0.035)).g;
+			vec2 dy = vec2(dFdx(rest_p.y), dFdy(rest_p.y)) * 0.62;
+			vec2 da = vec2(dFdx(rest_p.x) * rest_p.z - dFdx(rest_p.z) * rest_p.x, dFdy(rest_p.x) * rest_p.z - dFdy(rest_p.z) * rest_p.x) / max(dot(rest_p.xz, rest_p.xz), 0.0004) * 0.3183;      // no seam at the back
+			vec4 bk = painted_grad(P_BARK, vec2(around * 0.3183, rest_p.y * 0.62), vec2(da.x, dy.x) * 0.7, vec2(da.y, dy.y) * 0.7);
 			float scar = smoothstep(0.62, 0.70, texture(noise_tex, vec2(around * 0.06, rest_p.y * 0.42)).b);
-			c *= mix(1.0, mix(0.62 + 0.76 * furrow, 1.0 - 0.72 * scar, pale), close);
-			c = mix(c, vec3(0.16, 0.24, 0.05), smoothstep(1.1, 0.0, rest_p.y) * smoothstep(0.45, 0.6, furrow) * 0.55 * close);
+			c *= mix(1.0, mix(bk.r * 2.0 * (0.86 + 0.28 * bk.a), 1.0 - 0.72 * scar, pale), close);
+			vec3 tilt = paint_tilt(bk, NORMAL, vec2(da.x, dy.x), vec2(da.y, dy.y), dFdx(VERTEX), dFdy(VERTEX)) * (1.0 - pale) * close;
+			c *= 1.0 + 1.1 * paint_light(tilt, (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz);
+			c = mix(c, vec3(0.16, 0.24, 0.05) * (0.4 + 1.2 * bk.r), smoothstep(1.1, 0.0, rest_p.y) * smoothstep(0.40, 0.58, bk.r) * 0.6 * close);
 		} else {
-			// stone: patches of lichen, a darker foot, a pale worn crown
-			float blot = texture(noise_tex, rest_p.xz * 0.23 + rest_p.y * 0.17).r;
+			// stone: slabs and cracks, patches of lichen, a darker foot, a pale worn crown
+			vec3 an = abs(rest_p);
+			vec2 suv = (up > 0.7 ? rest_p.xz : vec2(rest_p.x + rest_p.z, rest_p.y)) * 0.55;
+			vec2 sdx = dFdx(suv);
+			vec2 sdy = dFdy(suv);
+			vec4 rk = painted_grad(P_ROCK, suv, sdx * 0.7, sdy * 0.7);
 			float lich = smoothstep(0.60, 0.66, texture(noise_tex, rest_p.zx * 0.37 + rest_p.y * 0.21 + 0.4).g);
-			c *= mix(1.0, 0.78 + 0.44 * blot, close);
+			c *= mix(1.0, rk.r * 2.0 * (0.88 + 0.24 * rk.a), close);
+			c *= 1.0 + 0.9 * close * paint_light(paint_tilt(rk, NORMAL, sdx, sdy, dFdx(VERTEX), dFdy(VERTEX)), (VIEW_MATRIX * vec4(sun_dir, 0.0)).xyz);
 			c = mix(c, vec3(0.42, 0.40, 0.20), lich * 0.45 * close * (0.3 + 0.7 * up));
 			c *= 0.88 + 0.22 * up;
 		}

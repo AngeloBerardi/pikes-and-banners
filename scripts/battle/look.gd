@@ -41,6 +41,12 @@ const CLIMA_GRASS := [[], [Color(0.34, 0.38, 0.14), Color(0.52, 0.50, 0.20), Col
 	[Color(0.60, 0.46, 0.15), Color(0.74, 0.58, 0.22), Color(0.86, 0.70, 0.30)],
 	[Color(0.05, 0.24, 0.07), Color(0.12, 0.38, 0.10), Color(0.30, 0.50, 0.15)]]
 
+## for Rays: the way to the sun, how strongly its light is seen in the air, its colour, how bright the sky is
+static var sun_to := Vector3(0.3, 0.7, 0.4)
+static var rays_force := 0.0
+static var rays_tint := Vector3(1.0, 0.86, 0.6)
+static var sky_luma := 0.7
+
 static func _lin(c: Color) -> Vector3:
 	return Vector3(pow(c.r, 2.2), pow(c.g, 2.2), pow(c.b, 2.2))
 
@@ -140,6 +146,13 @@ static func apply(hour: float, weather := "Sereno", map := false, sun: Direction
 	_glob("night", night)
 	var dir := sun_vector(hour, height)
 	_glob("sun_dir", dir)
+	sun_to = dir
+	# most when the sun is low and the air is thick with it; little at noon, none under a grey sky or by night
+	var low_sun := 1.0 - smoothstep(16.0, 52.0, height)
+	rays_force = (0.42 + 0.58 * low_sun) * (1.0 - night) * (0.12 if overcast else (0.7 if weather == "Nebbia" else 1.0))
+	var ray := sun_c.lerp(glow, 0.45)
+	rays_tint = Vector3(ray.r, ray.g, ray.b)
+	sky_luma = low.r * 0.3 + low.g * 0.55 + low.b * 0.15
 	_glob("wind", Vector4(0.86, 0.51, windy, 0.0))
 	if sun and is_instance_valid(sun):
 		sun.basis = Basis.looking_at(-dir, Vector3.UP)
@@ -189,6 +202,7 @@ static func finish(svc: SubViewportContainer, vp: SubViewport) -> void:
 	if vp:
 		vp.msaa_3d = Viewport.MSAA_2X if (Settings.quality > 0 and not Settings.pixel_art) else Viewport.MSAA_DISABLED
 		vp.scaling_3d_scale = 1.0 if Settings.pixel_art else Settings.render_scale
+	Rays.hang(svc, vp)
 
 ## rain or snow falling around a point (battle and map). CPU particles: steadier on phones.
 static func precipitation(weather: String, extent: float) -> CPUParticles3D:

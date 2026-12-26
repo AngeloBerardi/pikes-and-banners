@@ -4,7 +4,7 @@ extends RefCounted
 ## how long a stride, so that the foot on the ground stays where it is put. Lengths in metres of the model.
 
 ## a man: walk, run, headlong flight
-const MAN := [1.25, 2.31, 3.3]
+const MAN := [1.43, 2.15, 3.01]
 
 static var _strides := {}
 
@@ -43,9 +43,11 @@ static func pace(v: float, s: PackedFloat32Array, now: float) -> float:
 		return 0.36
 	if v < 0.32:
 		return 0.38 * v / 0.32 if v > 0.06 else 0.0
-	if v < 1.6:
-		return lerpf(0.38, 1.0, (v - 0.32) / 1.28)
-	return lerpf(1.05, 1.45, smoothstep(1.6, 2.7, v))
+	# a man walks or he runs: between the two there is no gait, only feet that slide. He breaks into a run at two
+	# metres a second, and falls back to a walk a little slower than that
+	if v < (1.72 if now > 1.25 else 2.02):
+		return lerpf(0.38, 1.0, clampf((v - 0.32) / 1.28, 0.0, 1.0))
+	return 1.45
 
 ## how far along his stride a stretch of ground takes him (0..1 = a whole stride), at speed `v`
 static func stride(ground: float, v: float, mv: float, s: PackedFloat32Array, flight := 0.0) -> float:

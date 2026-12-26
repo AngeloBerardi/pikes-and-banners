@@ -1291,11 +1291,6 @@ func update(alpha: float) -> void:
 		if act[i] >= 0:
 			var at_u := clampf(act_u[i], 0.002, 0.99)
 			deed = act[i] + at_u
-			if act[i] < 3 and not (styles[g] == 1 and act[i] != 1):
-				# he steps into the blow with his whole weight, and back
-				var into := 0.40 * smoothstep(0.14, 0.30, at_u) * (1.0 - smoothstep(0.5, 1.0, at_u)) - 0.12 * smoothstep(0.0, 0.14, at_u) * (1.0 - smoothstep(0.16, 0.28, at_u))
-				x += fx * into
-				y += fy * into
 		b[o] = xx * S; b[o + 1] = 0.0; b[o + 2] = zx * S; b[o + 3] = x
 		b[o + 4] = 0.0; b[o + 5] = S; b[o + 6] = 0.0; b[o + 7] = h
 		b[o + 8] = xz * S; b[o + 9] = 0.0; b[o + 10] = zz * S; b[o + 11] = y
@@ -1483,7 +1478,7 @@ func _fall(b: PackedFloat32Array, o: int, i: int, h: float, x: float, y: float, 
 	if u >= 1.0:
 		lying[i] = 1
 
-const REEL := 18.0          # ticks a blow is seen on the man who took it
+const REEL := 20.0          # ticks a blow is seen on the man who took it
 
 ## The deed of a man, one at a time and each to its end. What is asked of him while he is at something else waits
 ## until he is out of it, which he hurries; then he catches up.

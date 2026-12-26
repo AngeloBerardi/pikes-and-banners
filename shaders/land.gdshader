@@ -11,6 +11,7 @@ render_mode ambient_light_disabled, specular_disabled;
 // Layers: sea bed, beach and wet sand, bright and deep greens with golden meadows, a patchwork of
 // fields with hedges, the darker floor of the woods, alpine meadow, layered cliffs, snow on the peaks.
 #include "res://shaders/noise.gdshaderinc"
+#include "res://shaders/paint.gdshaderinc"
 uniform vec3 grass_a : source_color = vec3(0.34, 0.56, 0.18);
 uniform vec3 grass_b : source_color = vec3(0.58, 0.72, 0.21);
 uniform vec3 dry : source_color = vec3(0.84, 0.72, 0.31);
@@ -127,34 +128,48 @@ void fragment() {
 	// alpine meadow and rock
 	float alp = smoothstep(0.36, 0.46, h);
 	c = mix(c, vec3(0.17, 0.25, 0.07) * (0.9 + 0.2 * vnoise(p * 0.2)), alp * 0.7 * (1.0 - clamp(barren + sav, 0.0, 1.0)));
-	// the walls of rock are painted from the side they face, or their marks would run down in streaks
-	float facing = smoothstep(0.35, 0.65, abs(wnrm.x) / (abs(wnrm.x) + abs(wnrm.z) + 0.001));
-	vec2 wall = vec2(mix(p.x, p.y, facing), wpos.y);
-	float steep = smoothstep(0.2, 0.45, slope);
-	// broad soft blotches of lighter and darker stone and faint level beds; each mark is read
-	// from above and from the side, and the two are mixed by how steep it is. Only the smooth
-	// channel of the noise: anything sharper, stretched on a cliff, turns into lines
-	float blotch = mix(texture(noise_tex, p * 0.013).r, texture(noise_tex, wall * 0.013).r, steep);
-	float grainy = mix(texture(noise_tex, p * 0.057 + 0.41).r, texture(noise_tex, wall * 0.057 + 0.41).r, steep);
-	float strata = texture(noise_tex, vec2(wall.x * 0.003, wall.y * 0.021)).r;
-	vec3 stone_col = mix(rock, vec3(0.55, 0.27, 0.12), clamp(des + sav * 0.6, 0.0, 1.0));   // red rock in the sun
-	vec3 rk = stone_col * (0.78 + 0.44 * blotch) * (0.9 + 0.2 * grainy) * (1.0 + (strata - 0.5) * 0.2 * steep);
-	rk = mix(rk, vec3(0.2, 0.28, 0.06), smoothstep(0.5, 0.28, slope) * 0.4 * (1.0 - barren));
-	float rocky = smoothstep(0.34, 0.44, slope + (fbm3(p * 0.08) - 0.5) * 0.25) + smoothstep(0.5, 0.58, h) * 0.6;
-	float rk_k = clamp(rocky, 0.0, 1.0);
-	// green ledges cling to the gentler faces
-	float ledge = smoothstep(0.55, 0.72, texture(noise_tex, p * 0.033 + vec2(0.31, 0.57)).r) * smoothstep(0.7, 0.4, slope);
-	rk = mix(rk, grass_a * 0.7, ledge * (1.0 - alp * 0.6) * (1.0 - barren));
-	c = mix(c, rk, rk_k);
-	// break up the flat facets of the large triangles
-	vec2 bump = mix(vec2(texture(noise_tex, p * 0.031).r, texture(noise_tex, p.yx * 0.031 + 0.5).r),
-		vec2(texture(noise_tex, wall * 0.031).r, texture(noise_tex, wall.yx * 0.031 + 0.5).r), steep) - 0.5;
-	vec3 bn = normalize(wnrm + vec3(bump.x, 0.0, bump.y) * 0.25 * rk_k);
-	// rock is cut into flat facets: each face of the land takes a single tone, lit or shaded
+	// rock: only where there is any (steep faces, high ground). The flat land, most of the map, reads nothing here
+	float rk_k = 0.0;
 	vec3 facet = normalize(cross(dFdx(wpos), dFdy(wpos)));
 	facet *= sign(dot(facet, wnrm) + 0.0001);
-	bn = normalize(mix(bn, facet, rk_k * 0.85));
+	vec3 bn = wnrm;
+	vec2 px = dFdx(p);
+	vec2 py = dFdy(p);
+	float yx = dFdx(wpos.y);
+	float yy = dFdy(wpos.y);
+	if (slope > 0.21 || h > 0.49) {
+		// the walls of rock are painted from the side they face, or their marks would run down in streaks
+		float facing = smoothstep(0.35, 0.65, abs(wnrm.x) / (abs(wnrm.x) + abs(wnrm.z) + 0.001));
+		vec2 wall = vec2(mix(p.x, p.y, facing), wpos.y);
+		vec2 wx = vec2(mix(px.x, px.y, facing), yx);
+		vec2 wy = vec2(mix(py.x, py.y, facing), yy);
+		float steep = smoothstep(0.2, 0.45, slope);
+		// broad soft blotches of lighter and darker stone and faint level beds; each mark is read
+		// from above and from the side, and the two are mixed by how steep it is. Only the smooth
+		// channel of the noise: anything sharper, stretched on a cliff, turns into lines
+		float blotch = mix(textureGrad(noise_tex, p * 0.013, px * 0.013, py * 0.013).r, textureGrad(noise_tex, wall * 0.013, wx * 0.013, wy * 0.013).r, steep);
+		// the painted rock: slabs, beds and cracks
+		bool up_there = steep <= 0.35;
+		vec4 rm = painted_grad(P_ROCK, (up_there ? p : wall) * 0.052, (up_there ? px : wx) * 0.036, (up_there ? py : wy) * 0.036);
+		float strata = textureGrad(noise_tex, wall * vec2(0.003, 0.021), wx * vec2(0.003, 0.021), wy * vec2(0.003, 0.021)).r;
+		vec3 stone_col = mix(rock, vec3(0.55, 0.27, 0.12), clamp(des + sav * 0.6, 0.0, 1.0));   // red rock in the sun
+		vec3 rk = stone_col * (0.78 + 0.44 * blotch) * (rm.r * 2.0) * (0.86 + 0.28 * rm.a) * (1.0 + (strata - 0.5) * 0.2 * steep);
+		rk = mix(rk, vec3(0.2, 0.28, 0.06), smoothstep(0.5, 0.28, slope) * 0.4 * (1.0 - barren));
+		float rocky = smoothstep(0.34, 0.44, slope + (fbm3(p * 0.08) - 0.5) * 0.25) + smoothstep(0.5, 0.58, h) * 0.6;
+		rk_k = clamp(rocky, 0.0, 1.0);
+		// green ledges cling to the gentler faces
+		float ledge = smoothstep(0.55, 0.72, textureGrad(noise_tex, p * 0.033 + vec2(0.31, 0.57), px * 0.033, py * 0.033).r) * smoothstep(0.7, 0.4, slope);
+		rk = mix(rk, grass_a * 0.7, ledge * (1.0 - alp * 0.6) * (1.0 - barren));
+		// every edge that looks at the sun takes its light
+		vec3 lean = (up_there ? vec3(rm.g - 0.5, 0.0, rm.b - 0.5) : vec3((rm.g - 0.5) * (1.0 - facing), rm.b - 0.5, (rm.g - 0.5) * facing)) * 2.0;
+		rk *= 1.0 + (0.35 + 0.65 * near) * paint_light(lean, sun_dir);
+		c = mix(c, rk, rk_k);
+		// rock is cut into flat facets: each face of the land takes a single tone, lit or shaded
+		bn = normalize(mix(wnrm, facet, rk_k * 0.85));
+	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(bn, 0.0)).xyz);
+	vec2 tdx = vec2(dot(dFdx(p), vec2(0.40, 0.105)), dot(dFdx(p), vec2(0.105, -0.40)));
+	vec2 tdy = vec2(dot(dFdy(p), vec2(0.40, 0.105)), dot(dFdy(p), vec2(0.105, -0.40)));
 	// snow on the peaks, held by the flats, cut by the steep faces
 	// (low in the cold lands, out of reach under the desert sun)
 	float line = snow_line + (clim.x - 0.55) * 0.75;
@@ -165,20 +180,19 @@ void fragment() {
 	float close = clamp(1.0 - vdist / 55.0, 0.0, 1.0);
 	if (close > 0.0) {
 		float soil = (1.0 - sn) * (1.0 - rk_k);
-		float clump = texture(noise_tex, p * 0.23).g;
-		float fine = texture(noise_tex, p * 0.9 + vec2(0.37, 0.19)).r;
-		c *= 1.0 + close * (1.0 - rk_k) * ((clump - 0.5) * 0.2 + (fine - 0.5) * 0.08);
-		float earth = smoothstep(0.62, 0.72, texture(noise_tex, p * 0.11 + vec2(0.61, 0.23)).r);
-		c = mix(c, vec3(0.2, 0.13, 0.07), earth * close * soil * 0.35 * (1.0 - COLOR.g));
-		float grain = texture(noise_tex, p * 2.3).b;
-		c = mix(c, vec3(0.42, 0.39, 0.33), smoothstep(0.7, 0.78, grain) * close * 0.25 * (1.0 - rk_k));
+		// turf, and bare earth with its pebbles, from the same painted sheet
+		float worn = smoothstep(0.62, 0.72, texture(noise_tex, p * 0.11 + vec2(0.61, 0.23)).r);
+		float what = COLOR.g > 0.45 ? P_LITTER : (worn > 0.5 || des > 0.5 ? P_EARTH : P_TURF);
+		vec2 tuv = vec2(dot(p, vec2(0.40, 0.105)), dot(p, vec2(0.105, -0.40)));
+		vec4 gm = painted_grad(what, tuv, tdx * 0.7, tdy * 0.7);
+		float lie = close * (1.0 - rk_k) * (1.0 - sn);
+		c = mix(c, vec3(0.2, 0.13, 0.07), worn * close * soil * 0.35 * (1.0 - COLOR.g));
+		c *= mix(vec3(1.0), (0.24 + 1.52 * gm.r) * (what == P_TURF ? mix(vec3(0.92, 0.98, 1.05), vec3(1.08, 1.02, 0.88), gm.a) : vec3(1.0)), lie);
+		c *= 1.0 + lie * 0.8 * paint_light(vec3(dot(gm.gb - 0.5, vec2(0.967, 0.254)), 0.0, dot(gm.gb - 0.5, vec2(0.254, -0.967))) * 2.0, sun_dir);
 		// flower heads in patches (texture reads only: cheap enough for a phone's whole screen)
 		float bloom = smoothstep(0.74, 0.8, texture(noise_tex, p * 1.35 + vec2(0.17, 0.71)).b) * smoothstep(0.52, 0.66, texture(noise_tex, p * 0.045).g);
 		vec3 petal = texture(noise_tex, p * 0.08).r < 0.5 ? vec3(0.8, 0.8, 0.7) : vec3(0.9, 0.6, 0.05);
 		c = mix(c, petal, bloom * close * soil * (1.0 - COLOR.g) * (1.0 - smoothstep(0.25, 0.6, COLOR.r)) * (1.0 - barren));
-		// the faces of the rock show their layers and cracks
-		float layer = mix(texture(noise_tex, p * 0.23).r, texture(noise_tex, wall * 0.23).r, steep);
-		c *= 1.0 + close * rk_k * (layer - 0.5) * 0.24;
 	}
 	// beach and sea bed
 	float beach = smoothstep(0.045, 0.02, h);

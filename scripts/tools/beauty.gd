@@ -75,6 +75,12 @@ func _view(b: Control, at: Vector3, dist: float, yaw: float) -> void:
 	b.yaw = yaw
 	await _frames(5)
 
+## milliseconds of processor this program has used (Linux)
+func _worked() -> float:
+	var f := FileAccess.open("/proc/self/stat", FileAccess.READ)
+	var w := f.get_line().get_slice(") ", 1).split(" ")
+	return (float(w[11]) + float(w[12])) * 10.0
+
 func _count() -> String:
 	await _frames(3)
 	await RenderingServer.frame_post_draw
@@ -419,6 +425,17 @@ func _run() -> void:
 	if "census" in only:
 		var cb: Control = await _battle(9.0, 4217)
 		_census(cb.view)
+	if "time" in only:
+		# how long a picture takes, the same views each time: to compare one version with another on the same machine
+		var tb: Control = await _battle(17.5, 4217)
+		var tr: Regiment = tb.sim.regs[1]
+		for v in [["da vicino", 18.0, 0.4], ["media", 46.0, -0.7], ["lontano", 105.0, 0.0], ["verso il sole", 26.0, 2.4]]:
+			await _view(tb, Vector3(tr.pos.x, 0, tr.pos.y), v[1], v[2])
+			# the work of the processor, not the clock: the machine may be busy with something else
+			var t0 := _worked()
+			for q in 12:
+				await RenderingServer.frame_post_draw
+			print("time %s: %.0f ms" % [v[0], (_worked() - t0) / 12.0])
 	if "split" in only:
 		var sb: Control = await _battle(9.0, 4217)
 		var first: Regiment = sb.sim.regs[1]
@@ -539,6 +556,18 @@ func _run() -> void:
 		await _view(hb, hc + Vector3(0, 0, -6), 46.0, -0.7)
 		await _snap("hour_noon_mid_nopaint")
 		PixelArt.toggle_paint(hb.svc)
+	if "rays" in only:
+		# the sun in the air: a field at three hours, looking toward it and across it
+		var rb: Control = await _battle(18.4, 4217)
+		var rr: Regiment = rb.sim.regs[1]
+		var rc := Vector3(rr.pos.x, 0, rr.pos.y)
+		for h in [[10.0, "morning"], [16.5, "afternoon"], [18.6, "golden"]]:
+			rb.view.set_hour(float(h[0]))
+			var sun_yaw := atan2(-Look.sun_to.x, -Look.sun_to.z)
+			await _view(rb, rc, 20.0, sun_yaw)
+			await _snap("rays_%s_toward" % h[1])
+			await _view(rb, rc, 48.0, sun_yaw + 1.1)
+			await _snap("rays_%s_across" % h[1])
 	if "extra" in only:
 		seed(5)
 		Game.new_campaign()

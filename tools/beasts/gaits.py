@@ -66,15 +66,25 @@ def smooth(x, s, loop):
 
 
 def keys(u, ks):
-    """a curve through [(when, value)...], easing in and out of every key"""
-    u = np.asarray(u, float)
-    k = [q[0] for q in ks]
+    """one smooth way through [(when, value)...]: at rest at the two ends, never stopping at what lies between"""
+    from scipy.interpolate import Akima1DInterpolator
+    from scipy.ndimage import gaussian_filter1d
+    k = np.array([q[0] for q in ks], float)
     v = np.array([q[1] for q in ks], float)
-    i = np.clip(np.searchsorted(k, u, side="right") - 1, 0, len(ks) - 2)
-    a, b = np.array(k)[i], np.array(k)[i + 1]
-    t = ss(0, 1, (u - a) / np.maximum(b - a, 1e-6))
-    t = t if v.ndim == 1 else t[:, None]
-    return v[i] * (1 - t) + v[i + 1] * t
+    g = np.linspace(0, 1, 481)
+    y = Akima1DInterpolator(np.r_[k[0] - .2, k[0] - .1, k, k[-1] + .1, k[-1] + .2], np.concatenate([v[:1], v[:1], v, v[-1:], v[-1:]]), method="makima")(g)
+    y = gaussian_filter1d(y, 11, axis=0, mode="nearest")
+    u = np.asarray(u, float)
+    return np.interp(u, g, y) if v.ndim == 1 else np.stack([np.interp(u, g, y[:, i]) for i in range(v.shape[1])], 1)
+
+
+def after(x, n, loop):
+    """the same, `n` frames later and a little softer: what hangs follows what carries it"""
+    from scipy.ndimage import shift
+    x = np.asarray(x, float)
+    if x.ndim == 0 or n <= 0:
+        return x
+    return smooth(shift(x, n, order=1, mode="grid-wrap" if loop else "nearest"), .5 + .25 * n, loop)
 
 
 # ---------------------------------------------------------------- temper
@@ -83,7 +93,7 @@ def keys(u, ks):
 # foreleg folds; bob, pitch, flex: the back; secs: how long a stride lasts when nobody hurries it
 WALK = dict(lam=1.36, duty=.61, beat=(.25, .75, 0, .5), lift=(.13, .10), fold=62, bob=.012, pitch=1.2, flex=1.5, bend=3.0, roll=2.0, nod=5.0, secs=1.1)
 TROT = dict(lam=2.2, duty=.42, beat=(0, .5, .5, 0), lift=(.24, .17), fold=88, bob=.045, pitch=.8, flex=1.5, bend=1.5, roll=1.0, nod=2.0, secs=.69)
-GALLOP = dict(lam=4.0, duty=.22, beat=(.44, .58, 0, .13), lift=(.36, .24), fold=112, bob=.075, pitch=6.5, flex=9.0, bend=0, roll=2.0, nod=8.0, secs=.55)
+GALLOP = dict(lam=4.0, duty=.25, beat=(.32, .46, 0, .12), lift=(.33, .22), fold=112, bob=.075, pitch=6.5, flex=9.0, bend=0, roll=2.0, nod=9.0, secs=.55)
 
 
 def T(base, **k):
@@ -94,14 +104,14 @@ def T(base, **k):
 
 HOOF = dict(walk=WALK, trot=TROT, gallop=GALLOP, neck=dict(walk=-3, trot=5, gallop=-20), tail=dict(walk=8, trot=22, gallop=58), swish=1.0, strike="rear", crouch=0.0)
 LIGHT = T(HOOF, walk=T(WALK, lam=1.5, lift=(.16, .12), fold=74, nod=6.5), trot=T(TROT, lam=2.4, lift=(.28, .2), fold=96, bob=.07),
-          gallop=T(GALLOP, lam=5.0, duty=.17, lift=(.46, .34), fold=122, bob=.15, pitch=9, flex=16), neck=dict(walk=-2, trot=6, gallop=-12), tail=dict(walk=5, trot=20, gallop=70), swish=.6)
+          gallop=T(GALLOP, lam=5.0, duty=.17, beat=(.42, .55, 0, .11), lift=(.42, .32), fold=122, bob=.15, pitch=9, flex=16), neck=dict(walk=-2, trot=6, gallop=-12), tail=dict(walk=5, trot=20, gallop=70), swish=.6)
 HEAVY = T(HOOF, walk=T(WALK, lam=1.3, duty=.66, lift=(.10, .08), fold=52, roll=3.0, nod=3.5), trot=T(TROT, lam=1.9, duty=.48, lift=(.18, .13), fold=74, bob=.035),
           gallop=T(GALLOP, lam=3.1, duty=.33, lift=(.28, .2), fold=98, bob=.07, pitch=8.5, flex=6, nod=10), neck=dict(walk=-4, trot=-4, gallop=-10), strike="gore")
 CAT = T(HOOF, walk=T(WALK, lam=1.55, duty=.64, lift=(.10, .09), fold=58, bend=6, roll=3.5, nod=2.0, bob=.010, flex=3), trot=T(TROT, lam=2.3, lift=(.2, .16), fold=80, bob=.03, bend=4, flex=4),
         gallop=T(GALLOP, lam=5.0, duty=.18, beat=(.52, .40, 0, .10), lift=(.34, .3), fold=104, bob=.10, pitch=9, flex=30, nod=9), neck=dict(walk=-14, trot=-14, gallop=-16),
         tail=dict(walk=10, trot=24, gallop=52), swish=1.4, strike="pounce", crouch=.045)
 MANNERS = {
-    "horse": T(HOOF, trot=T(TROT, lam=2.5, duty=.38, lift=(.27, .18), fold=92, bob=.055, secs=.60), walk=T(WALK, secs=.98), gallop=T(GALLOP, lam=4.4, duty=.205, lift=(.40, .26), fold=116, secs=.62)),
+    "horse": T(HOOF, trot=T(TROT, lam=2.5, duty=.38, lift=(.27, .18), fold=92, bob=.055, secs=.60), walk=T(WALK, secs=.98), gallop=T(GALLOP, lam=4.4, duty=.235, lift=(.36, .24), fold=116, secs=.60)),
     "deer": LIGHT, "gazelle": T(LIGHT, gallop=T(LIGHT["gallop"], bob=.20, lam=5.4)), "goat": T(LIGHT, strike="gore", gallop=T(LIGHT["gallop"], lam=4.0, bob=.12)),
     "elk": T(HOOF, walk=T(WALK, lam=1.45, lift=(.17, .13), fold=76), swish=.3), "reindeer": T(HOOF, walk=T(WALK, lift=(.15, .12), fold=70), swish=.3),
     "sheep": T(LIGHT, walk=T(WALK, lam=1.2, duty=.66), trot=T(TROT, lam=1.8), gallop=T(LIGHT["gallop"], lam=3.6, bob=.13), swish=.3, strike="gore"),
@@ -188,6 +198,11 @@ class Beast:
                     dyh = dyh - need
             if worst < .0012:
                 break
+        # one thing after the other: the neck after the shoulders, the head after the neck, the tail link by link
+        if not loop:
+            n2, hd, nr = after(n2, 1.0, loop), after(hd, 1.8, loop), after(nr, 1.4, loop)
+            if isinstance(tail, (tuple, list)):
+                tail = tuple(after(v, 1.0 + 1.4 * k, loop) for k, v in enumerate(tail))
         # neck and head: told in the world, so that the eyes stay on the horizon while the back goes up and down
         tilt = np.degrees(np.arctan2(M[:, 2, 2, 1], M[:, 2, 1, 1]))
         lateral = ry(R(1) * f(ny) * .4)
@@ -331,7 +346,7 @@ class Beast:
             tf, th = g["beat"][0] + duty / 2, g["beat"][2] + duty / 2
             dyf, dyh = base + bh * np.cos(2 * (w - PI2 * tf)), base + bh * np.cos(2 * (w - PI2 * th))
             pitch = 0 * t
-            nod = g["nod"] * np.cos(2 * (w - PI2 * (tf + .20)))
+            nod = g["nod"] * np.cos(2 * (w - PI2 * (tf + .08)))      # highest as he passes over the foreleg, lowest with the forelegs apart
         elif fast == 1:
             tm = duty / 2
             dyf = dyh = base - bh * np.cos(2 * (w - PI2 * tm)) - bh * .3
@@ -340,14 +355,18 @@ class Beast:
             if man["strike"] == "trunk":
                 nod = g["nod"] * np.cos(2 * w)
         else:
-            tm = .43
-            dyf = dyh = base - bh * np.cos(w - PI2 * tm)
-            pitch = g["pitch"] * np.cos(w - PI2 * .10)
-            nod = g["nod"] * np.cos(w - PI2 * .62)
+            # lowest over the feet, highest when all four have left the ground
+            air = (max(g["beat"][:2]) + duty + 1) / 2
+            tm = air - .5
+            dyf = dyh = base - bh * (np.cos(w - PI2 * tm) + .22 * np.cos(2 * (w - PI2 * tm)))
+            pitch = g["pitch"] * (np.cos(w - PI2 * .07) + .12 * np.cos(2 * (w - PI2 * .07)))
+            # the head goes out and down as the forelegs strike, and comes up as the hind ones do
+            nod = g["nod"] * np.cos(w - PI2 * .06)
             if man["strike"] == "trunk":
                 pitch = 0 * t
                 nod = g["nod"] * np.cos(2 * w)
-        flex = g["flex"] * (np.cos(w - PI2 * .97) if fast == 2 else np.cos(2 * w))
+                dyf = dyh = base + bh * np.cos(2 * (w - PI2 * (g["beat"][0] + duty / 2)))
+        flex = g["flex"] * (np.cos(w - PI2 * (max(g["beat"][:2]) + duty + 1.04) / 2) if fast == 2 else np.cos(2 * w))
         side = np.cos(w - PI2 * (g["beat"][2] + duty * .5))
         bend, roll = g["bend"] * np.cos(w - PI2 * g["beat"][2]), -g["roll"] * side
         lead = man["neck"][name]
@@ -545,12 +564,13 @@ class Beast:
         feet, psi, fold = {n: s.toe[n] + zero for n in LEGS}, {n: o for n in LEGS}, {n: o for n in LEGS}
         J = s.J
         if way in ("rear", "trunk"):
-            top = 34 if way == "rear" else 13
+            # half a rear: he gathers himself on his haunches and strikes out, he does not stand up at every blow
+            top = 21 if way == "rear" else 13
             a = keys(u, [(0, 0), (.08, -3), (.30, top), (.44, top * .92), (.70, 0), (.78, -3), (1, 0)])
             # he goes up over his hind feet: the hips sit down and back, the shoulders fly
             piv = J[B["arm_hl"]]
             loin = J[B["loin"]] - piv
-            sit = np.clip(a / 34, 0, 1)
+            sit = np.clip(a / (34 if way == "trunk" else 24), 0, 1)
             dz = .13 * h * sit
             hy = -.10 * h * sit
             r = R(1) * a
@@ -560,7 +580,7 @@ class Beast:
                 up = ss(.10 + .03 * k, .22, u) * (1 - ss(.60, .72 - .03 * k, u))
                 paw = np.sin(PI2 * (u * 3.2 + .5 * k)) * up
                 S = np.stack([o, y - J[B["loin"]][1], z - J[B["loin"]][2]], 1)
-                air = np.stack([o + s.toe[n][0] * .85, h * (.66 + .72 * np.sin(r)) + .13 * h * paw, s.toe[n][2] - .20 * h - .12 * h * paw], 1)
+                air = np.stack([o + s.toe[n][0] * .85, h * (.66 + .72 * np.sin(r)) * (.62 if way == "rear" else 1) + .10 * h * paw, s.toe[n][2] - .20 * h - .12 * h * paw], 1)
                 land = s.toe[n] + np.stack([o, o, o], 1)
                 feet[n] = land * (1 - up)[:, None] + air * up[:, None]
                 fold[n] = up * (74 + 26 * paw) if way == "rear" else up * 40
