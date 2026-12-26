@@ -54,6 +54,8 @@ func _ready() -> void:
 			apply_quality(0 if OS.get_processor_count() <= 4 else 1)
 		else:
 			apply_quality(2)
+	elif in_battle and not OS.get_cmdline_user_args().is_empty():
+		mark_battle(false)   # a tool cut short, not a crash
 	elif in_battle:
 		# the app closed in the middle of a battle: step the graphics down and say so
 		crashed = true
